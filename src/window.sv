@@ -18,20 +18,19 @@ module window_controller #(
     parameter int FEATURE_WIDTH = 16,  // width of the concatenated feature bus
     parameter int INDEX_WIDTH   = 8    // window index width, wraps around
 )
-(
-    input logic clk,
-    input logic reset_n,
+( input logic clk,
+  input logic reset_n,
 
-    input logic event_valid, // from input_receiver.sv
+  input logic event_valid, // from input_receiver.sv
 
-    output logic tracker_event_valid, // To / from the feature trackers
-    output logic window_reset,
-    input  logic [FEATURE_WIDTH - 1:0] features_in,
+  output logic tracker_event_valid, // To / from the feature trackers
+  output logic window_reset,
+  input  logic [FEATURE_WIDTH - 1:0] features_in,
 
-    // To the classifier
-    output logic feature_valid,
-    output logic [FEATURE_WIDTH - 1:0] feature_vector,
-    output logic [INDEX_WIDTH - 1:0] window_index
+  // To the classifier
+  output logic feature_valid,
+  output logic [FEATURE_WIDTH - 1:0] feature_vector,
+  output logic [INDEX_WIDTH - 1:0] window_index
 );
 
   localparam int countWidth = $clog2(WINDOW_SIZE + 1); // Width of the event counter
@@ -46,15 +45,15 @@ module window_controller #(
   always_ff @(posedge clk)
     if (reset_n == 1'b0)
       begin
-        event_count    <= '0;
-        capture        <= 1'b0;
-        feature_valid  <= 1'b0;
+        event_count <= '0;
+        capture <= 1'b0;
+        feature_valid <= 1'b0;
         feature_vector <= '0;
-        window_index   <= '1;  // first completed window wraps this to 0
+        window_index <= '1;  // first completed window wraps this to 0
       end
     else
       begin
-        capture       <= 1'b0;
+        capture <= 1'b0;
         feature_valid <= 1'b0;
 
         // count events and detect the end of the window.
