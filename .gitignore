@@ -14,10 +14,13 @@ test/gate_level_netlist.v
 
 .venv
 results.xml
-build/
 sim_build/
+build/
 __pycache__/
 *.pyc
 .venv/
 results.xml
 /tt
+.gitignore
+python_ref/training/train.csv
+python_ref/training/test.csv
