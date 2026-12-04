@@ -96,7 +96,10 @@ module test_input_receiver;
 
   initial begin
     test_reset_state();
+    $display("Test 1 finished");
+    $display("Beginning test 2");
     test_normal_function();
+    $display("Test 2 finished");
 
     if (error_count == 0) begin
       $display("PASS: all checks passed");
