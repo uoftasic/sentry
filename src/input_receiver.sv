@@ -44,18 +44,19 @@ module input_receiver #(
 
   always_comb
     case (curr_state)
-      OPCD:
+      OPCD: // 16 bits, FF + OPCODE
       if (data_in[15:8] == startTrigger) next_state = ADDR;
       else next_state = OPCD;
-      ADDR:
+      ADDR: // 32 bits
       if (addrCounter == maxAddrCount)
-        next_state = BLKCNT;  // addresses read, prepare to read block counts
+        next_state = BLKCNT; // addresses read, prepare to read block counts
       else next_state = ADDR;
-      BLKCNT: next_state = SMPL;  // block counts read, prepare to read sample
-      SMPL:
+      BLKCNT:  // 16 bits
+      next_state = SMPL; // block counts read, prepare to read sample
+      SMPL:  // 64 bits
       if (sampleCounter == maxSampleCount) next_state = FINISH;  // sample read, finishing
       else next_state = SMPL;
-      FINISH: next_state = OPCD;  // all done, getting ready for next cycle
+      FINISH: next_state = OPCD; // all done, getting ready for next cycle
       default: next_state = OPCD;
     endcase
 
@@ -94,7 +95,7 @@ module input_receiver #(
           else sampleCounter <= sampleCounter + 1'b1;
         end
         FINISH: begin
-          event_valid <= 1'b1;  // when finish is done, event_valid is true
+          event_valid <= 1'b1; // when finish is done, event_valid is true
         end
         default:;
       endcase
