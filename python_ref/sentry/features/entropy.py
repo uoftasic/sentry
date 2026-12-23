@@ -104,20 +104,26 @@ class EntropyTracker(FeatureTracker):
         if entropy is None:
             return
 
+        self._min_entropy = min(self._min_entropy, entropy) if self._write_count else entropy
+        self._max_entropy = max(self._max_entropy, entropy) if self._write_count else entropy
         self._write_count += 1
         self._entropy_sum += entropy
         self._entropy_squared_sum += entropy * entropy
 
     def features(self) -> dict[str, int | float]:
-        """Return average and population variance of available write entropy."""
+        """Return the range, average and population variance of available write entropy."""
         if self._write_count == 0:
             return {
+                "min_write_entropy": 0.0,
+                "max_write_entropy": 0.0,
                 "average_write_entropy": 0.0,
                 "write_entropy_variance": 0.0,
             }
 
         average = self._entropy_sum / self._write_count
         return {
+            "min_write_entropy": self._min_entropy,
+            "max_write_entropy": self._max_entropy,
             "average_write_entropy": average,
             "write_entropy_variance": max(
                 0.0,
@@ -127,6 +133,7 @@ class EntropyTracker(FeatureTracker):
 
     def reset_window(self) -> None:
         """Clear per-window entropy state."""
+        self._min_entropy = self._max_entropy = 0.0
         self._write_count = 0
         self._entropy_sum = 0.0
         self._entropy_squared_sum = 0.0
@@ -168,12 +175,16 @@ if __name__ == "__main__":
     tracker.update(Event(Op.WRITE, 2, 0, 1, entropy=8.0))
     tracker.update(Event(Op.WRITE, 3, 0, 1, data_sample=constant_sample))
     assert tracker.features() == {
+        "min_write_entropy": 0.0,
+        "max_write_entropy": 8.0,
         "average_write_entropy": 4.0,
         "write_entropy_variance": 16.0,
     }
 
     tracker.reset_window()
     assert tracker.features() == {
+        "min_write_entropy": 0.0,
+        "max_write_entropy": 0.0,
         "average_write_entropy": 0.0,
         "write_entropy_variance": 0.0,
     }

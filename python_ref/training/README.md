@@ -1,4 +1,6 @@
-# Sentry classifier training
+# Baseline classifier training
+
+For the programmable TinyTapeout and full profiles, see the [reference model guide](../README.md).
 
 Run these commands from `python_ref` with NumPy installed. Weighted-sum and ANN training also use scikit-learn, and decision-tree training also uses LightGBM.
 

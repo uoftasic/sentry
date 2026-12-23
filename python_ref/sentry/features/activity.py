@@ -21,6 +21,9 @@ class ActivityTracker(FeatureTracker):
         elif event.op.name == "READ":
             self._bytes_read += event.size_bytes
 
+        if 2 * self._n_writes == self._n_events:
+            self._balance_count += 1
+
         if self._first_ts_ns is None:
             self._first_ts_ns = event.timestamp_ns
         self._last_ts_ns = event.timestamp_ns
@@ -38,6 +41,7 @@ class ActivityTracker(FeatureTracker):
 
         return {
             "num_writes": self._n_writes,
+            "balance_count": self._balance_count,
             "write_fraction": write_fraction,
             "bytes_written": self._bytes_written,
             "bytes_read": self._bytes_read,
@@ -48,6 +52,7 @@ class ActivityTracker(FeatureTracker):
         """Clear per-window activity state."""
         self._n_events = 0
         self._n_writes = 0
+        self._balance_count = 0
         self._bytes_written = 0
         self._bytes_read = 0
         self._first_ts_ns = None

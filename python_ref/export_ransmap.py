@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 
-# Match the classifier input order in python_ref/main.py.
+# Feature order for the original 16-feature baseline experiments.
 FEATURE_NAMES = (
     "num_writes",
     "write_fraction",
@@ -62,7 +62,7 @@ def export(args: argparse.Namespace) -> None:
     if not (ref_path / "main.py").is_file():
         raise ValueError(f"Could not find Sentry's Python reference at {ref_path}")
     sys.path.insert(0, str(ref_path))
-    from main import NUM_LBA_REGIONS, WINDOW_SIZE
+    from sentry.pipeline import WINDOW_SIZE
     from sentry.features.activity import ActivityTracker
     from sentry.features.entropy import EntropyTracker
     from sentry.features.lba import LBATracker
@@ -72,6 +72,7 @@ def export(args: argparse.Namespace) -> None:
     from sentry.ransmap import load_ransmap
     from sentry.window import WindowController
 
+    NUM_LBA_REGIONS = 32
     if args.max_lba < NUM_LBA_REGIONS or args.max_lba % NUM_LBA_REGIONS:
         raise ValueError(f"--max-lba must be a positive multiple of {NUM_LBA_REGIONS}")
 
