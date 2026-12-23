@@ -1,165 +1,120 @@
 {
   "features": [
     "num_writes",
+    "entropy_mean",
+    "entropy_std",
     "read_write_transition_count",
-    "sequential_pairs",
-    "backward_steps",
-    "longest_sequential_run_in_pairs",
-    "zero_gaps",
-    "nonsequential_writes",
     "max_consecutive_writes",
-    "gap_width_sum_scaled",
-    "step_width_sum_scaled",
-    "size_width_sum_scaled",
-    "log_max_gap",
-    "log_duration",
-    "log_max_step",
-    "balance_count",
-    "history_num_writes",
-    "history_read_write_transition_count",
-    "history_sequential_pairs",
-    "history_backward_steps",
-    "history_longest_sequential_run_in_pairs",
-    "history_zero_gaps",
-    "history_nonsequential_writes",
-    "history_max_consecutive_writes",
-    "history_gap_width_sum_scaled",
-    "history_step_width_sum_scaled",
-    "history_size_width_sum_scaled",
-    "history_log_max_gap",
-    "history_log_duration",
-    "history_log_max_step",
-    "history_balance_count",
-    "average_write_entropy",
-    "write_entropy_variance",
-    "max_write_entropy",
-    "min_write_entropy",
-    "history_average_write_entropy",
-    "history_write_entropy_variance"
+    "regions_touched",
+    "read_then_write_count",
+    "log_window_duration",
+    "time_concentration",
+    "deviation_time_concentration",
+    "recent_time_concentration",
+    "recent_num_writes",
+    "recent_entropy_mean",
+    "recent_entropy_std",
+    "recent_read_write_transition_count",
+    "recent_max_consecutive_writes",
+    "recent_regions_touched",
+    "recent_read_then_write_count",
+    "recent_log_window_duration",
+    "deviation_num_writes",
+    "deviation_entropy_mean",
+    "deviation_entropy_std",
+    "deviation_read_write_transition_count",
+    "deviation_max_consecutive_writes",
+    "deviation_log_request_size"
   ],
-  "calibration": {
-    "ann_window": 1.2473172771526038,
-    "ann_vote": 1.6525029049930715,
-    "tree_window": 1.1396207167008936,
-    "joint_vote": 1.4631105995446811,
-    "tiny_limit": 109,
-    "full_limit": 91
-  },
+  "tiny_features": [
+    "recent_num_writes",
+    "recent_read_write_transition_count",
+    "recent_max_consecutive_writes",
+    "recent_regions_touched",
+    "recent_read_then_write_count",
+    "recent_log_window_duration",
+    "deviation_num_writes",
+    "deviation_read_write_transition_count",
+    "deviation_max_consecutive_writes"
+  ],
+  "shift": 6,
   "network": {
     "q": [
       [
-        -2,
         -1,
-        1
-      ],
-      [
-        11,
-        31,
-        31
-      ],
-      [
-        3,
+        1,
         0,
-        15
+        -1
       ],
       [
-        -11,
-        -1,
-        -4
+        -13,
+        10,
+        -31,
+        -3
       ],
       [
+        2,
         1,
         3,
         -3
       ],
       [
-        -1,
+        -31,
+        -2,
         -6,
-        -5
+        31
       ],
       [
-        -4,
-        -1,
-        14
+        3,
+        12,
+        27,
+        -12
+      ],
+      [
+        3,
+        -11,
+        -6,
+        1
+      ],
+      [
+        1,
+        3,
+        -11,
+        -2
+      ],
+      [
+        26,
+        31,
+        1,
+        25
       ],
       [
         2,
-        -1,
-        2
-      ],
-      [
-        6,
-        0,
-        -14
-      ],
-      [
-        1,
-        4,
-        -31
-      ],
-      [
+        -2,
         -4,
-        16,
-        28
-      ],
-      [
-        -10,
-        -6,
-        -4
-      ],
-      [
-        31,
-        -14,
-        7
-      ],
-      [
-        1,
-        7,
-        -2
-      ],
-      [
-        0,
-        18,
-        -2
+        3
       ]
     ],
     "bias": [
-      -721,
-      -3287,
-      -6158
+      104,
+      468,
+      441,
+      -347
     ],
     "v": [
-      -81,
-      127,
-      -66
+      -127,
+      92,
+      -73,
+      44
     ],
-    "b": 3305,
-    "shift": [
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      2,
-      1,
-      4,
-      1,
-      1,
-      1,
-      8
-    ]
+    "b": -2156
   },
   "tiny": {
-    "limit": 109,
-    "vote_cutoff": 2947
+    "vote_cutoff": 4645,
+    "limit": 126
   },
   "full": {
-    "limit": 91,
-    "window_cutoff": 1.1396207167008936,
-    "vote_cutoff": 1.4631105995446811,
-    "ann_confirmation": 1569
+    "vote_cutoff": 1.6339716000282374,
+    "limit": 155
   }
 }

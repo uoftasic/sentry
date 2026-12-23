@@ -4,19 +4,13 @@ import json
 from pathlib import Path
 
 from .classifiers import ANNClassifier, DecisionTreeClassifier
-from .pipeline import FULL_NAMES, HISTORY
+from .pipeline import FULL_NAMES, TINY_NAMES, SHIFT, History, inputs, vector as make_vector, tiny_vector
 
 MODELS = Path(__file__).resolve().parents[1] / "models"
-MULTIPLIERS = (1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 4, 1, 1, 1, 8)
 
 
 def network(params):
-    weights = [
-        [w * factor for w, factor in zip(column, MULTIPLIERS, strict=True)]
-        for column in zip(*params["q"], strict=True)
-    ]
-    if tuple(params["shift"]) != MULTIPLIERS:
-        raise ValueError("Unexpected ANN input scaling")
+    weights = list(zip(*params["q"], strict=True))
     return ANNClassifier(weights, params["bias"], params["v"], params["b"])
 
 
@@ -36,15 +30,16 @@ def evidence(votes, limit=None):
 
 def decisions(writes, ann, tree, settings):
     """Apply the same policy to scalar replay and batched evaluation scores."""
-    if tree is None:
-        return ann, ann > 0, (ann > settings["vote_cutoff"]) & (writes > 0)
-    vote = (tree > settings["vote_cutoff"]) & (ann > settings["ann_confirmation"])
-    return tree, tree > settings["window_cutoff"], vote & (writes > 0)
+    margin = ann if tree is None else tree
+    vote = (margin > settings["vote_cutoff"]) & (writes > 0)
+    return margin, margin > 0, vote
 
 
 def load_models(directory=MODELS, full=False):
     config = json.loads((directory / "config.json").read_text())
-    if tuple(config["features"]) != FULL_NAMES:
+    if tuple(config["tiny_features"]) != TINY_NAMES:
+        raise ValueError("Unexpected TinyTapeout feature order")
+    if tuple(config["features"]) != FULL_NAMES or config["shift"] != SHIFT:
         raise ValueError("Model and tracker feature orders differ")
     tree = None
     if full:
@@ -62,9 +57,15 @@ def replay(rows, directory=MODELS, full=False):
     tree = DecisionTreeClassifier.from_lightgbm(booster) if full else None
     policy = config["full" if full else "tiny"]
     count = 0
-    for seconds, mib, vector in rows:
-        raw = int(ann.score(vector[HISTORY]))
-        margin = tree.score(vector) if full else None
-        score, flag, vote = decisions(vector[0], raw, margin, policy)
+
+    state = History(SHIFT, deviation_count=None if full else 3)
+    for seconds, mib, row in rows:
+        if full:
+            margin = tree.score(make_vector(state, inputs(row)))
+            raw = None
+        else:
+            raw = int(ann.score(tiny_vector(state, row)))
+            margin = None
+        score, flag, vote = decisions(row[0], raw, margin, policy)
         count = update(count, vote, policy["limit"])
         yield score, flag, count, count >= policy["limit"], seconds, mib

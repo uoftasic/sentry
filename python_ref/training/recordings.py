@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 
 from export_ransmap import LABELS, trace_csv
-from sentry.pipeline import FULL_NAMES, windows
+from sentry.pipeline import RAW, windows, transform
 from sentry.ransmap import load_ransmap
 
 
@@ -26,18 +26,24 @@ def label(key):
 
 def load_one(path):
     with np.load(path, allow_pickle=False) as rows:
-        if tuple(rows["names"]) != FULL_NAMES:
+        if tuple(rows["names"]) != RAW:
             raise ValueError(f"{path} has an incompatible feature order")
         return rows["x"], rows["seconds"], rows["mib"]
 
 
 def load(cache, split):
-    return {key: load_one(cache / f"{key}.npz") for key, _ in recordings(split)}
+    data = {}
+    for key, _ in recordings(split):
+        x, seconds, mib = load_one(cache / f"{key}.npz")
+        data[key] = np.asarray(list(transform(x.tolist()))), seconds, mib
+    return data
 
 
 def extract(directory, destination):
     with TemporaryDirectory() as tmp:
-        streams = [trace_csv(directory, name, Path(tmp)) for name in ("ata_read", "ata_write")]
+        streams = [
+            trace_csv(directory, name, Path(tmp)) for name in ("ata_read", "ata_write")
+        ]
         events = load_ransmap(*streams, logical_block_size_bytes=1)
     if not events:
         raise ValueError(f"Empty recording in {directory}")
@@ -47,7 +53,7 @@ def extract(directory, destination):
     seconds, mib, x = zip(*rows)
     with TemporaryDirectory(dir=destination.parent) as tmp:
         part = Path(tmp) / "data.npz"
-        np.savez(part, x=x, seconds=seconds, mib=mib, names=FULL_NAMES)
+        np.savez(part, x=x, seconds=seconds, mib=mib, names=RAW)
         part.replace(destination)
 
 
@@ -55,7 +61,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", type=Path)
     parser.add_argument("--cache", type=Path, default=Path("build/windows"))
-    parser.add_argument("--split", choices=["train", "test", "mixed", "all"], default="all")
+    parser.add_argument(
+        "--split", choices=["train", "test", "mixed", "all"], default="all"
+    )
     parser.add_argument("--refresh", action="store_true")
     args = parser.parse_args()
     args.cache.mkdir(parents=True, exist_ok=True)

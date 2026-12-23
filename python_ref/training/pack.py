@@ -1,10 +1,10 @@
-"""Print the 53 configuration words for the 15-3-1 hardware prototype."""
+"""Print the 46 configuration words for the 9-4-1 hardware prototype."""
 
 import argparse
 import json
 from pathlib import Path
 
-from sentry.detector import MODELS, MULTIPLIERS
+from sentry.detector import MODELS
 
 
 def signed(value, bits):
@@ -14,25 +14,24 @@ def signed(value, bits):
 
 
 def pack(model):
-    if tuple(model["shift"]) != MULTIPLIERS:
-        raise ValueError("Incompatible input scaling")
+
     weights = model["q"]
-    if len(weights) != 15 or any(len(row) != 3 for row in weights):
-        raise ValueError("Expected a 15 by 3 weight matrix")
-    if len(model["v"]) != 3 or len(model["bias"]) != 3:
-        raise ValueError("Expected three hidden biases and three output weights")
+    if len(weights) != 9 or any(len(row) != 4 for row in weights):
+        raise ValueError("Expected a 9 by 4 weight matrix")
+    if len(model["v"]) != 4 or len(model["bias"]) != 4:
+        raise ValueError("Expected 4 hidden biases and 4 output weights")
     if type(model["limit"]) is not int or not 1 <= model["limit"] <= 255:
         raise ValueError("Evidence limit must fit in a nonzero unsigned byte")
 
-    words = [signed(row[j], 6) for j in range(3) for row in weights]
+    words = [signed(row[j], 6) for j in range(4) for row in weights]
     params = 0
-    for j in range(3):
+    for j in range(4):
         hidden = signed(model["bias"][j], 16) | (signed(model["v"][j], 8) << 16)
         params |= hidden << (24 * j)
-    params |= signed(model["b"], 24) << 72
-    params |= signed(model["vote_cutoff"], 24) << 96
-    params |= model["limit"] << 120
-    return words + [(params >> (16 * i)) & 65535 for i in range(8)]
+    params |= signed(model["b"], 24) << 96
+    params |= signed(model["vote_cutoff"], 24) << 120
+    params |= model["limit"] << 144
+    return words + [(params >> (16 * i)) & 65535 for i in range(10)]
 
 
 def image(config):

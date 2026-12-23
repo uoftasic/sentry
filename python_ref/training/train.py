@@ -8,7 +8,7 @@ import lightgbm as lgb
 import numpy as np
 
 from sentry.detector import evidence, network
-from sentry.pipeline import FULL_NAMES, HISTORY
+from sentry.pipeline import FULL_NAMES, TINY_COLUMNS, SHIFT, TINY_NAMES
 from .ann import quantized
 from .ann.model import score_dataset
 from .pack import image
@@ -18,15 +18,21 @@ from .recordings import label, load
 def fit(data):
     # Sample across each entire recording, giving each run equal training weight.
     ann_rows, tree_rows, targets, weights = [], [], [], []
+    rng = np.random.default_rng(42)
     for key in sorted(data):
         x = data[key][0]
-        ann_rows.append(x[np.linspace(0, len(x) - 1, 384, dtype=int), HISTORY])
-        n = min(4096, len(x))
+        ann_rows.append(x[np.linspace(0, len(x) - 1, 512, dtype=int)][:, TINY_COLUMNS])
+        n = min(1024, len(x))
         tree_rows.append(x[np.linspace(0, len(x) - 1, n, dtype=int)])
+        # Vary simulated device speed during training only. The same offset
+        # applies to the current and smoothed log durations for each example.
+        for rows, columns in ((ann_rows[-1], [5]), (tree_rows[-1], [7, 18])):
+            offset = rng.integers(-8, 9, size=(len(rows), 1))
+            rows[:, columns] = np.maximum(0, rows[:, columns] + offset)
         targets.extend([label(key)] * n)
         weights.extend([1 / n] * n)
     params, scale = quantized.fit(
-        np.vstack(ann_rows), np.repeat([label(k) for k in sorted(data)], 384)
+        np.vstack(ann_rows), np.repeat([label(k) for k in sorted(data)], 512)
     )
     dataset = lgb.Dataset(
         np.vstack(tree_rows),
@@ -47,7 +53,7 @@ def fit(data):
             verbosity=-1,
         ),
         dataset,
-        num_boost_round=140,
+        num_boost_round=100,
     )
     return params, scale, tree
 
@@ -55,7 +61,7 @@ def fit(data):
 def margins(data, params, scale, tree):
     ann = network(params)
     for key, (x, _, _) in data.items():
-        a = score_dataset(ann, x[:, HISTORY]) / scale
+        a = score_dataset(ann, x[:, TINY_COLUMNS]) / scale
         t = tree.predict(x, raw_score=True, num_threads=1)
         yield key, (a, t, x[:, 0] > 0)
 
@@ -66,45 +72,30 @@ def calibrate(data, scale):
     for group in sorted({key.split("_")[0] for key in data}):
         print(f"Calibrating on hardware group {group}", flush=True)
         train = {k: v for k, v in data.items() if k.split("_")[0] != group}
-        valid = {k: v for k, v in data.items() if k.split("_")[0] == group and not label(k)}
+        valid = {
+            k: v for k, v in data.items() if k.split("_")[0] == group and not label(k)
+        }
         benign.extend(row for _, row in margins(valid, *fit(train)))
     ann = np.concatenate([a for a, _, _ in benign])
     tree = np.concatenate([t for _, t, _ in benign])
-    # Percentiles are validation targets. Only the resulting settings enter hardware.
-    window = round(float(np.quantile(ann, 0.95)) * scale)
-    vote = round(float(np.quantile(ann, 0.961)) * scale)
-    full_vote = float(np.quantile(np.minimum(ann, tree), 0.99))
-    tiny_peak = full_peak = 0
-    for a, t, writes in benign:
-        tiny_peak = max(tiny_peak, max(evidence((a > vote / scale) & writes)))
-        full_peak = max(full_peak, max(evidence((np.minimum(a, t) > full_vote) & writes)))
-    return dict(
-        ann_window=window / scale,
-        ann_vote=vote / scale,
-        tree_window=float(np.quantile(tree, 0.97)),
-        joint_vote=full_vote,
-        tiny_limit=tiny_peak + 1,
-        full_limit=full_peak + 1,
-    )
+
+    # Estimate the upper one percent of benign scores on held-out training hardware.
+    # A counter must exceed every observed benign excursion before requesting a block.
+    def policy(scores, index, scale):
+        threshold = max(0, float(np.quantile(scores, 0.99)))
+        if index == 0:
+            threshold = round(threshold * scale) / scale
+        peak = max(max(evidence((row[index] > threshold) & row[2])) for row in benign)
+        return dict(
+            vote_cutoff=round(threshold * scale) if index == 0 else threshold,
+            limit=peak + 1,
+        )
+
+    return dict(tiny=policy(ann, 0, scale), full=policy(tree, 1, 1))
 
 
-def configure(params, scale, policy):
-    # Fold the window cutoff into the output bias so the decision compares against zero.
-    offset = round(scale * policy["ann_window"])
-    return dict(
-        features=list(FULL_NAMES),
-        calibration=policy,
-        network={**params, "b": params["b"] - offset},
-        tiny=dict(
-            limit=policy["tiny_limit"], vote_cutoff=round(scale * policy["ann_vote"]) - offset
-        ),
-        full=dict(
-            limit=policy["full_limit"],
-            window_cutoff=policy["tree_window"],
-            vote_cutoff=policy["joint_vote"],
-            ann_confirmation=int(np.floor(scale * policy["joint_vote"])) - offset,
-        ),
-    )
+def configure(params, policy):
+    return dict(features=list(FULL_NAMES), tiny_features=list(TINY_NAMES), shift=SHIFT, network=params, **policy)
 
 
 def main():
@@ -114,7 +105,7 @@ def main():
     args = parser.parse_args()
     train = load(args.cache, "train")
     params, scale, tree = fit(train)
-    config = configure(params, scale, calibrate(train, scale))
+    config = configure(params, calibrate(train, scale))
     packed = image(config)
     args.output.mkdir(parents=True, exist_ok=True)
     tree.save_model(str(args.output / "full.txt"))

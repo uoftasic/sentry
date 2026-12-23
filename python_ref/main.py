@@ -15,8 +15,9 @@ def main() -> None:
     parser.add_argument("reads", nargs="?", help="Path to ata_read.csv")
     parser.add_argument("writes", nargs="?", help="Path to ata_write.csv")
     parser.add_argument("--windows", type=Path, help="Replay an extracted recording (.npz)")
-    parser.add_argument("--full", action="store_true", help="Use trees with ANN confirmation")
+    parser.add_argument("--full", action="store_true", help="Use LightGBM")
     parser.add_argument("--models", type=Path, default=MODELS)
+    parser.add_argument("--max-lba", type=int, default=500_000_000)
     args = parser.parse_args()
 
     if args.windows:
@@ -30,7 +31,7 @@ def main() -> None:
         if not args.reads or not args.writes:
             parser.error("Provide ata_read.csv and ata_write.csv or use --windows")
         events = load_ransmap(args.reads, args.writes, logical_block_size_bytes=1)
-        rows = windows(events, full=args.full)
+        rows = windows(events, max_lba=args.max_lba, full=args.full)
 
     output = csv.writer(sys.stdout)
     output.writerow(
