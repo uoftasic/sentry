@@ -13,7 +13,12 @@ class Op(IntEnum):
 
 @dataclass(frozen=True, slots=True)
 class Event:
-    """Shared decoded event used by every feature tracker."""
+    """Decoded request in capture order. LBA is the starting block address.
+
+    Both profiles use op, timestamp in ns and LBA. Full also needs request
+    length in bytes and normalized write entropy [0, 1] or a byte sample.
+    RanSMAP replay uses one-byte size units without rescaling addresses.
+    """
 
     op: Op
     timestamp_ns: int

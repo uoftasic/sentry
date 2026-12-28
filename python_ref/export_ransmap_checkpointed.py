@@ -16,7 +16,7 @@ from shutil import copyfileobj
 from tempfile import TemporaryDirectory
 
 import export_ransmap as exporter
-from main import NUM_LBA_REGIONS, WINDOW_SIZE
+from sentry.pipeline import NUM_LBA_REGIONS, WINDOW_SIZE
 
 
 COLUMNS = (*exporter.FEATURE_NAMES, *exporter.METADATA)
@@ -43,6 +43,7 @@ def feature_signature(max_lba: int) -> str:
         source / "export_ransmap.py",
         *(source / "sentry" / name for name in ("event.py", "ransmap.py", "tracker.py", "window.py")),
         *sorted((source / "sentry" / "features").glob("*.py")),
+        *sorted((source / "sentry" / "archive").glob("*.py")),
     ]
     digest = hashlib.sha256(json.dumps([WINDOW_SIZE, NUM_LBA_REGIONS, max_lba]).encode())
     for path in paths:

@@ -5,7 +5,11 @@ from ..tracker import FeatureTracker
 
 
 class PatternTracker(FeatureTracker):
-    """Tracks read/write ordering within the event stream."""
+    """Both profiles count adjacent READ/WRITE changes and longest write run.
+
+    Only op is needed. Any non-write ends a run. OTHER and DEALLOCATE
+    break adjacency. Clear counters and previous op at every boundary.
+    """
 
     def __init__(self) -> None:
         self.reset_window()

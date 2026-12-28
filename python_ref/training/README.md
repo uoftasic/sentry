@@ -1,8 +1,10 @@
-# Sentry classifier training
+# Baseline classifier training
+
+For TinyTapeout and Full, including the shared ANN scorer and quantized trainer, see the [reference model guide](../README.md).
 
 Run these commands from `python_ref` with NumPy installed. Weighted-sum and ANN training also use scikit-learn, and decision-tree training also uses LightGBM.
 
-All classifiers use the same CSV format. The shared loader selects Sentry's 16 scalar features by name and uses `run_label` as the target for each window.
+The baseline classifiers below use the same CSV format. The shared loader selects Sentry's 16 scalar features by name and uses `run_label` as the target for each window.
 
 | Module | Purpose |
 | --- | --- |
@@ -14,6 +16,20 @@ All classifiers use the same CSV format. The shared loader selects Sentry's 16 s
 | `training.decision_tree` | Train, save, and evaluate boosted trees using the reference classifier |
 | `training.ann` | Train, save, and evaluate a small neural network |
 | `training.ann_deep` | Train, save, and evaluate a network with four hidden layers |
+
+## Export baseline CSV files
+
+Use `python export_ransmap.py --help` for selected training and test setups.
+For a resumable export across all collections, run the following from
+`python_ref/` with a new output path. Reuse the checkpoint directory after
+an interruption. Both exporters use the archived statistics and the same
+128-event window size. These CSVs are separate from the supported models'
+NPZ cache.
+
+```sh
+python export_ransmap_checkpointed.py --dataset /path/to/RanSMAP/dataset --checkpoint-dir build/checkpoints --output build/baseline
+python -m unittest training.tests.test_evaluation
+```
 
 ## Program and recording accuracy
 

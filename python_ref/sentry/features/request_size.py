@@ -1,15 +1,26 @@
 from __future__ import annotations
 
+from math import log2
+
 from ..event import Event
 from ..tracker import FeatureTracker
 
 
 class RequestSizeTracker(FeatureTracker):
-    """Tracks total and average request size."""
+    """Full only. Sum bytes across all ops, then truncate the average (>> 7).
+
+    Reset sum and count per window. Total bytes are an intermediate also
+    exported for legacy use. Only log-size deviation reaches the trees.
+    """
 
     def __init__(self) -> None:
         """Initialize request-size accumulators."""
         self.reset_window()
+
+    @staticmethod
+    def log_size(avg_bytes):
+        """Keep fractional 512-byte units through log2, then round ties to even."""
+        return round(8 * log2(1 + avg_bytes / 512))
 
     def update(self, event: Event) -> None:
         """Accumulate request sizes."""
