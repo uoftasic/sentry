@@ -11,6 +11,7 @@ from sklearn.linear_model import SGDClassifier
 from sklearn.preprocessing import StandardScaler
 
 from ..dataset import FEATURE_NAMES, read_dataset
+from ..evaluation import add_evaluation_argument, evaluate_csv
 
 
 def train_model(features: np.ndarray, labels: np.ndarray, epochs: int) -> dict:
@@ -54,6 +55,7 @@ def main() -> None:
     parser.add_argument("--test", type=Path, help="Optional held-out feature CSV")
     parser.add_argument("--epochs", type=int, default=10, help="Passes over the training data (default: 10)")
     parser.add_argument("--output", type=Path, default=Path("weights.json"), help="New JSON file for the learned weights")
+    add_evaluation_argument(parser)
     args = parser.parse_args()
 
     if args.epochs < 1:
@@ -68,12 +70,12 @@ def main() -> None:
         result = train_model(train_features, train_labels, args.epochs)
 
         if args.test:
-            test_features, test_labels = read_dataset(args.test)
-            # Multiply matching features and weights, sum them, and add the bias.
-            scores = test_features @ np.array(result["weights"]) + result["bias"]
-            test_accuracy = float(np.mean((scores > result["threshold"]) == test_labels))
-            result["test_accuracy"] = test_accuracy
-            print(f"Test accuracy {test_accuracy:.2%}")
+            weights = np.asarray(result["weights"])
+            result["test_accuracy"] = evaluate_csv(
+                args.test, lambda features: features @ weights + result["bias"],
+                result["threshold"], level=args.level,
+            )
+            result["test_accuracy_level"] = args.level
 
         output = json.dumps(result, indent=2, allow_nan=False)
         args.output.parent.mkdir(parents=True, exist_ok=True)
