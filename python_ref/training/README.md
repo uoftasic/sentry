@@ -9,12 +9,39 @@ The baseline classifiers below use the same CSV format. The shared loader select
 | Module | Purpose |
 | --- | --- |
 | `training.dataset` | Shared CSV loading and feature order |
+| `training.evaluation` | Average raw window scores by program folder and report predictions |
 | `training.metrics` | Shared held-out accuracy and confusion matrix |
 | `training.weighted_sum` | Train and evaluate the weighted-sum baseline |
 | `training.tsetlin` | Train, save, and evaluate the reference Tsetlin machine |
 | `training.decision_tree` | Train, save, and evaluate boosted trees using the reference classifier |
 | `training.ann` | Train, save, and evaluate a small neural network |
 | `training.ann_deep` | Train, save, and evaluate a network with four hidden layers |
+
+## Export baseline CSV files
+
+Use `python export_ransmap.py --help` for selected training and test setups.
+For a resumable export across all collections, run the following from
+`python_ref/` with a new output path. Reuse the checkpoint directory after
+an interruption. Both exporters use the archived statistics and the same
+128-event window size. These CSVs are separate from the supported models'
+NPZ cache.
+
+```sh
+python export_ransmap_checkpointed.py --dataset /path/to/RanSMAP/dataset --checkpoint-dir build/checkpoints --output build/baseline
+python -m unittest training.tests.test_evaluation
+```
+
+## Program and recording accuracy
+
+Every evaluator and trainer's `--test` report defaults to `--level program`. The evaluator groups windows by the parent directory of `run_id`, so all recordings in a program folder share one result. It averages the raw scores of every window in that folder, applies the saved model's decision threshold to the mean, and counts the folder once in the accuracy and confusion matrix. The report includes its workload name, window count, mean score, actual label, and prediction.
+
+Use `--level recording` for one prediction per full `run_id`. The evaluator averages that recording's raw window scores, applies the saved threshold once, and includes the full ID in the report. Use `--level window` for individual window predictions or a CSV without `workload` and `run_id`. For the deep ANN, `--level` also selects the unit used to pick the best validation epoch. Training updates and per-epoch training accuracy use windows.
+
+```sh
+python -m training.weighted_sum.evaluate ../build/ransmap-128/test.csv --weights ../build/weights-128.json
+python -m training.weighted_sum.evaluate ../build/ransmap-full-128/test.csv --weights ../build/weights-128.json --level recording
+python -m training.decision_tree.evaluate ../build/ransmap-128/test.csv --model ../build/decision-tree-128.json
+```
 
 ## Weighted sum
 

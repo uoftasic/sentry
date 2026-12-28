@@ -8,8 +8,8 @@ from pathlib import Path
 
 import numpy as np
 
-from ..dataset import FEATURE_NAMES, read_dataset
-from ..metrics import print_evaluation
+from ..dataset import FEATURE_NAMES
+from ..evaluation import add_evaluation_argument, evaluate_csv
 
 
 def main() -> None:
@@ -19,6 +19,7 @@ def main() -> None:
         "--weights", type=Path, default=Path("build/weights.json"),
         help="Saved model JSON (default: build/weights.json)",
     )
+    add_evaluation_argument(parser)
     args = parser.parse_args()
 
     try:
@@ -34,14 +35,10 @@ def main() -> None:
         if not np.isfinite([bias, threshold]).all():
             raise ValueError("Expected a finite bias and threshold")
 
-        features, labels = read_dataset(args.test)
+        # The saved weights already account for feature scaling.
+        evaluate_csv(args.test, lambda features: features @ weights + bias, threshold, level=args.level)
     except (OSError, ValueError, TypeError, KeyError) as exc:
         parser.exit(1, f"{exc}\n")
-
-    # The exported weights already account for training-time feature scaling.
-    scores = features @ weights + bias
-    predictions = (scores > threshold).astype(int)
-    print_evaluation(labels, predictions)
 
 
 if __name__ == "__main__":
