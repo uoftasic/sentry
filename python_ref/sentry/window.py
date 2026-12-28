@@ -13,7 +13,11 @@ class WindowResult:
 
 
 class WindowController:
-    """Fixed event-count window controller."""
+    """Snapshot after processing the last event, then reset each tracker.
+
+    Both profiles explicitly pass 128. The 64-event default is legacy.
+    No overlap, padding or output for a partial trailing window.
+    """
 
     def __init__(
         self,

@@ -1,4 +1,8 @@
-"""Measure how much elapsed time falls in one part of the trace within one window."""
+"""Full only. Reset all timestamps and counters each window.
+
+Assign each timestamp gap (ns) to its later event's group of 16. Track the
+largest group sum. Scale its share of total duration by 128 using floating
+division and ties-to-even rounding. Zero duration produces zero."""
 
 from ..tracker import FeatureTracker
 

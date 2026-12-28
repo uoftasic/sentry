@@ -31,7 +31,7 @@ def main() -> None:
         if not args.reads or not args.writes:
             parser.error("Provide ata_read.csv and ata_write.csv or use --windows")
         events = load_ransmap(args.reads, args.writes, logical_block_size_bytes=1)
-        rows = windows(events, max_lba=args.max_lba, full=args.full)
+        rows = windows(events, max_lba=args.max_lba, full=args.full, legacy=False)
 
     output = csv.writer(sys.stdout)
     output.writerow(

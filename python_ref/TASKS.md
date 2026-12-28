@@ -1,4 +1,6 @@
-# Implementation Tasks
+# Archived prototype tasks
+
+Historical assignments only. The 64-event window, missing-entropy handling and weighted sum below describe an earlier prototype. Use the [current RTL guide](README.md) for both supported models.
 
 Each person should take one task/file group. The shared `Event` and `FeatureTracker` interfaces should not be changed without discussing it with the team.
 

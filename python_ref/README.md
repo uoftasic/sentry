@@ -1,71 +1,174 @@
-# Sentry Python reference model
+# Sentry RTL reference
 
-The default TinyTapeout model uses only operation type, starting LBA and elapsed time. The full LightGBM model also uses request sizes and write entropy. Both use the same 128-event windows.
+Use this model to check one ordered stream of storage requests against RTL.
+TinyTapeout (default) uses a 9-input integer ANN. Full uses 25 inputs and
+LightGBM. Both emit a prediction and a latched advisory block request.
+Replay never stops I/O.
 
-## Run
+## Find your hardware block
 
-Use Python 3.12 from this directory. The archive includes trained models and 94 processed [RanSMAP](https://github.com/manabu-hirano/RanSMAP) recordings in the Git-ignored directory `build/windows`. No additional downloads are needed for evaluation after installing dependencies.
+Follow one window down this table. Paths are relative to `sentry/`.
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
+| RTL responsibility | Python reference | Boundary |
+| --- | --- | --- |
+| Input decoder | [event.py](sentry/event.py), [ransmap.py](sentry/ransmap.py) | Op, timestamp in ns, starting LBA. Full also uses size and write entropy. CSV parsing is software only. |
+| Window controller | [window.py](sentry/window.py), [pipeline.windows](sentry/pipeline.py) | Update all trackers on event 128, snapshot, then reset. No overlap or partial output. |
+| Counters and scaling | [features/](sentry/features/), `pipeline.inputs` | See table below. Scale before history. |
+| History registers | [history.py](sentry/history.py) | Update once per completed window, including the first. |
+| Classifier wiring | [pipeline.py](sentry/pipeline.py) | `tiny_vector` and `vector` assemble the ordered inputs below. |
+| Inference | [ann.py](sentry/classifiers/ann.py), [decision_tree.py](sentry/classifiers/decision_tree.py) | Use `score()`. [detector.py](sentry/detector.py) loads parameters and coordinates replay. |
+| Prediction and block request | [decision.py](sentry/decision.py) | Compare score, count evidence and latch on the same window. |
+
+## Measurements
+
+Each row starts fresh every window except the read masks and their rotation
+phase. History and evidence also persist. Start a new stream with fresh
+trackers, history and evidence. Use capture timestamps. The RanSMAP merge orders
+writes before reads on ties and preserves order within each stream.
+Direct Event streams always keep the supplied order.
+
+| File in `features/` | Both profiles | Full only | Software or archived |
+| --- | --- | --- | --- |
+| activity.py | Write count, duration = round(4 * log2(1 + ns/1000)) from first to last event | | MiB written for reporting, read bytes and write fraction for CSV |
+| patterns.py | Adjacent read/write transitions, maximum write run | | |
+| lba.py | 4 * distinct starting regions across all ops | | Per-region counts, LBA variances, block expansion |
+| rewrite.py | Count writes hitting either read mask | | Hit fraction |
+| entropy.py | | round(128 * normalized mean), round(256 * population standard deviation) over writes | Nibble and priority-log experiments |
+| request_size.py | | Sum all request bytes, floor divide by 128, then round(8 * log2(1 + average/512)) | Total is an intermediate and CSV field |
+| temporal.py | | round(128 * longest 16-event group time / duration), zero if duration is zero | |
+
+Use 32 equal regions, index = starting LBA // (exclusive max LBA // 32).
+The bound must be divisible by 32. Reads set bits in the current mask.
+After every 32nd event replace previous with current and clear current.
+A write never clears a bit. Each timestamp gap belongs to its later event.
+
+Feature `round` uses nearest, ties to even. Logs, entropy, square root and
+time ratios use floating point. RTL approximations need comparison against
+these results. Keep fractional units until the indicated rounding step.
+
+### History and exact input order
+
+Seed means with the first scaled measurements shifted left eight bits and
+deviations with zero. For each following window move each register toward
+its target by `(abs(target - register) + 63) >> 6` in fixed-point units.
+Update the mean first. Deviation targets the absolute difference between
+the shifted input and **updated** mean. Only the classifier sees
+`(register + 128) >> 8`. Keep full precision for feedback.
+
+Positions below are zero-based. `recent_` means the updated running mean.
+[config.json](models/config.json) and the tree header are checked at load time.
+
+| Index | TinyTapeout | Full |
+| ---: | --- | --- |
+| 0 | `recent_num_writes` | `num_writes` |
+| 1 | `recent_read_write_transition_count` | `entropy_mean` |
+| 2 | `recent_max_consecutive_writes` | `entropy_std` |
+| 3 | `recent_regions_touched` | `read_write_transition_count` |
+| 4 | `recent_read_then_write_count` | `max_consecutive_writes` |
+| 5 | `recent_log_window_duration` | `regions_touched` |
+| 6 | `deviation_num_writes` | `read_then_write_count` |
+| 7 | `deviation_read_write_transition_count` | `log_window_duration` |
+| 8 | `deviation_max_consecutive_writes` | `time_concentration` |
+| 9 |  | `deviation_time_concentration` |
+| 10 |  | `recent_time_concentration` |
+| 11 |  | `recent_num_writes` |
+| 12 |  | `recent_entropy_mean` |
+| 13 |  | `recent_entropy_std` |
+| 14 |  | `recent_read_write_transition_count` |
+| 15 |  | `recent_max_consecutive_writes` |
+| 16 |  | `recent_regions_touched` |
+| 17 |  | `recent_read_then_write_count` |
+| 18 |  | `recent_log_window_duration` |
+| 19 |  | `deviation_num_writes` |
+| 20 |  | `deviation_entropy_mean` |
+| 21 |  | `deviation_entropy_std` |
+| 22 |  | `deviation_read_write_transition_count` |
+| 23 |  | `deviation_max_consecutive_writes` |
+| 24 |  | `deviation_log_request_size` |
+
+Full needs the mean of log request size to calculate its deviation.
+Only the deviation is an input. Full also computes unused deviations for
+regions, read hits and duration in software. RTL may omit those registers.
+
+## Scores and decisions
+
+* **TinyTapeout** computes four ReLUs of signed dot products plus biases,
+  then one linear output. Normalization is folded into the integers.
+  [training/pack.py](training/pack.py) emits 46 words of 16 bits. The first
+  36 store signed 6-bit weights in the low bits, hidden neuron first.
+  The final ten pack four signed bias/weight pairs (16/8 bits), signed
+  output bias and cutoff (24 bits each), then an unsigned 8-bit limit,
+  least significant word first.
+* **Full** sums one floating leaf per tree in [full.txt](models/full.txt)
+  (100 trees, depth at most five). Go left when input `<=` threshold. Use the raw margin without
+  sigmoid. Thresholds, leaf values and accumulation have no specified RTL
+  quantization.
+* Predict positive for **score > 0**. Independently, increment evidence
+  only with at least one write and **score > cutoff**. Otherwise decrement
+  toward zero. Saturate and latch at the limit until stream reset.
+  Tiny cutoff/limit are 4645/126. Full uses 1.6339716000282374/155.
+
+## Check RTL and run inference
+
+Run from `python_ref/` with Python 3.12 in a virtual environment.
+Install `libgomp1` on Linux if LightGBM needs its OpenMP runtime.
+
+```sh
 python -m pip install -r requirements.txt
 python -m unittest test_profiles
+python -m training.pack
+python main.py ata_read.csv ata_write.csv --max-lba 500000000
+python main.py --full --windows build/windows/2_0_Conti.npz
+```
+
+Use `--full` with either input format. Headerless RanSMAP rows contain
+seconds, ns offset, LBA, size in bytes, entropy and an ignored column.
+Tiny accepts -1 for unavailable entropy. Full requires normalized write
+entropy in [0, 1] or an Event data sample (first 256 bytes, bits/byte / 8).
+Replay preserves byte sizes using one-byte units without changing LBA.
+
+Start with `test_window_vectors_and_scores` in [test_profiles.py](test_profiles.py).
+Drive its events directly in list order (including OTHER). Compare scaled
+inputs, history and vectors at each boundary, then check `replay()` results.
+For raw recordings compare the zero-based CSV window, score, prediction,
+evidence and block request. Elapsed seconds and cumulative MiB are reports.
+Cached NPZ replay skips the trackers. Use raw events to verify them.
+
+## Training and evaluation (software only)
+
+```sh
+# Rebuild if the ignored cache is absent or tracker behaviour changes
+python -m training.recordings /path/to/RanSMAP/dataset --refresh
 python -m training.evaluate --csv build/test.csv
-```
-
-On Windows PowerShell, use `python` and activate with `.venv\Scripts\Activate.ps1`. On Linux install `libgomp1` if LightGBM reports a missing OpenMP runtime.
-
-Replay one recording with either model. Each output row contains the window number, score, prediction, evidence counter, advisory block request, elapsed seconds and cumulative MiB written.
-
-```bash
-python main.py --windows build/windows/2_0_Conti.npz > build/tiny.csv
-python main.py --full --windows build/windows/2_0_Conti.npz > build/full.csv
-python main.py path/to/ata_read.csv path/to/ata_write.csv --max-lba 500000000
-```
-
-Raw RanSMAP replay uses the original six-column CSV format. Use -1 for unavailable entropy in TinyTapeout mode. Request size is used for reporting bytes written. The full model requires normalized write entropy in [0, 1] or samples supplied through the Python Event API. The estimator divides bits per byte by eight. The supplied recordings contain precomputed entropy only.
-
-## TinyTapeout ANN
-
-For each complete window, count writes, read/write transitions, the longest write streak, distinct LBA regions touched and writes into recently read regions. The sixth measurement is the elapsed time from first to last event, encoded as round(4 × log2(1 + microseconds)). Use the original capture timestamps. Equal timestamps place writes first and preserve order within each stream.
-
-Both address trackers use 32 equal regions based on starting LBA. Set the exclusive upper address bound to match the device. Multiply the distinct region count by four. Two read bitmaps rotate every 32 events and persist across window boundaries.
-
-Initialize each running mean to its first observation and each deviation to zero. On later windows move the mean 1/64 of the distance toward the current observation. Move the deviation 1/64 of the distance toward the absolute difference between the observation and the updated mean. Keep eight fractional bits and round each step toward its target. Reset history between independent recordings.
-
-The network receives the six running means in the order above, followed by deviations for the first three. Four hidden neurons clamp negative outputs to zero. A positive final score marks a suspicious window. See `models/config.json` for exact column order and trained parameters. The full model uses 25 inputs, including current measurements, entropy statistics, variation in average request size and the fraction of window time spent in the slowest of eight consecutive 16-event groups. It uses 100 trees of depth at most five.
-
-Run `python -m training.pack` to print 46 hexadecimal 16-bit words. The first 36 hold signed six-bit weights in their low bits, ordered by hidden neuron. The last ten contain four 16-bit bias and 8-bit output weight pairs, the 24-bit output bias, 24-bit vote cutoff and 8-bit evidence limit, least significant word first.
-
-## Evaluation
-
-The benchmark uses every complete window from 24 test recordings on two hardware configurations separate from the 60 training recordings. All windows, including startup, inherit their recording label. Development used these recordings repeatedly. Timing starts at recording start because the actual onset is unknown.
-
-| Model | Window accuracy | False positive rate | Recall | Accuracy on held-out workloads |
-| --- | ---: | ---: | ---: | ---: |
-| TinyTapeout | 92.14% | 1.88% | 85.60% | 74.36% |
-| Full | 96.77% | 1.51% | 94.88% | 76.98% |
-
-The advisory policy increments evidence on windows containing writes whose score exceeds the calibrated cutoff. Otherwise it decrements toward zero. A request latches at the configured limit. Calibration uses the 99th percentile of benign training-validation scores, bounded below by zero, and a limit one above the largest benign validation peak. The shipped ANN uses 4645 and 126. Both models requested blocks on 12/12 attack runs and 0/12 benign runs in the standard evaluation. Each also requested blocks on 3/12 benign runs in the stricter unseen-workload test. Replay never blocks real storage operations.
-
-```bash
-python -m training.evaluate --split unseen --csv build/unseen.csv
-python -m training.evaluate --split mixed
 python -m training.train
 python -m training.evaluate --models build/models
 ```
 
-The unseen test retrains on three folds, excluding two benign applications and two ransomware families per fold. The mixed split contains ten attack recordings with concurrent benign activity. Retraining writes to `build/models` and preserves the supplied models. Training samples 512 positions per recording for the ANN and up to 1,024 for LightGBM. It varies log duration during training to reduce sensitivity to device speed.
+[recordings.csv](training/recordings.csv) lists 60 training, 24 test and
+10 mixed recordings. Training writes separate models under `build/models`.
+The standard test labels every complete window by recording, including
+startup. Its first block window is one-based. Timing starts at capture start.
+Both models requested blocks on 12/12 attack and 0/12 benign test recordings.
 
-## Rebuild measurements
+| Model | Accuracy | FPR | Recall |
+| --- | ---: | ---: | ---: |
+| TinyTapeout | 92.14% | 1.88% | 85.60% |
+| Full | 96.77% | 1.51% | 94.88% |
 
-After editing trackers or cloning without the cache, supply the RanSMAP dataset root containing the paths in `training/recordings.csv`. Raw extraction holds one recording in memory. The cached rows are shared by both profiles. TinyTapeout inference ignores the full-model-only columns.
+Development reused this test set. `--split unseen` retrains three folds
+excluding workloads (previous accuracy 74.36% Tiny, 76.98% Full, each
+with 3/12 benign blocks). `--split mixed` uses concurrent workloads.
+`training.stress` perturbs recordings for sensitivity experiments.
 
-```bash
-python -m training.recordings /path/to/RanSMAP/dataset --refresh
-python -m training.stress slow
-python -m training.stress span --dataset /path/to/RanSMAP/dataset
-```
+## Archived experiments
 
-The original 16-feature experiments remain available in the [baseline training guide](training/README.md).
+[archive/](sentry/archive/) retains extra tracker statistics for the original
+16-feature CSV and compatible NPZ files. `windows()` keeps those columns by
+default. Raw CLI inference passes `legacy=False` to skip the extra work.
+`export_ransmap.py` also supplies the shared cache schema and trace helpers.
+
+See the [baseline guide](training/README.md) for weighted sum, Tsetlin,
+deep ANN, original ANN and tree experiments. Their commands, the
+`*_sentry.py` wrappers and `sentry/demo_tree.py` are outside the RTL path.
+The current trainer uses `training/ann/quantized.py` and shares the batch
+scorer in `training/ann/model.py`.

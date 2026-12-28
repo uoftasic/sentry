@@ -1,10 +1,10 @@
 # Baseline classifier training
 
-For the programmable TinyTapeout and full profiles, see the [reference model guide](../README.md).
+For TinyTapeout and Full, including the shared ANN scorer and quantized trainer, see the [reference model guide](../README.md).
 
 Run these commands from `python_ref` with NumPy installed. Weighted-sum and ANN training also use scikit-learn, and decision-tree training also uses LightGBM.
 
-All classifiers use the same CSV format. The shared loader selects Sentry's 16 scalar features by name and uses `run_label` as the target for each window.
+The baseline classifiers below use the same CSV format. The shared loader selects Sentry's 16 scalar features by name and uses `run_label` as the target for each window.
 
 | Module | Purpose |
 | --- | --- |

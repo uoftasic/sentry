@@ -1,13 +1,20 @@
 from __future__ import annotations
 
-from math import log2
+from math import log2, sqrt
 
 from ..event import Event, Op
 from ..tracker import FeatureTracker
 
 
 class EntropyTracker(FeatureTracker):
-    """Estimates write entropy and tracks entropy statistics over a window."""
+    """Full only. Use normalized WRITE entropy or the first 256 sample bytes.
+
+    A sample takes precedence (8-bit histogram, count-log LUT, bits/byte
+    divided by eight). Nibble and priority modes are experiments. Clear
+    count and both sums per window. Zero writes yield two zeros. Scale
+    normalized mean by 128 and population standard deviation by 256.
+    LUT entries, moments and sqrt are floating point in this reference.
+    """
 
     def __init__(
         self,
@@ -49,6 +56,10 @@ class EntropyTracker(FeatureTracker):
             else ()
         )
         self.reset_window()
+
+    @staticmethod
+    def scaled_std(variance):
+        return round(256 * sqrt(variance))
 
     def estimate_entropy(self, data_sample: bytes) -> float:
         """Estimate Shannon entropy in bits per byte from one write sample."""

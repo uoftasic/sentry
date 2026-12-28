@@ -6,8 +6,9 @@ from pathlib import Path
 
 import numpy as np
 
-from sentry.detector import MODELS, decisions, evidence, load_models, network
-from sentry.pipeline import TINY_COLUMNS
+from sentry.decision import classify, evidence
+from sentry.detector import MODELS, load_models, network
+from sentry.pipeline import FULL_NAMES, TINY_COLUMNS
 from .ann.model import score_dataset
 from .recordings import label, load
 
@@ -17,11 +18,9 @@ def evaluate(data, config, tree):
     for key, (x, seconds, mib) in data.items():
         scores = score_dataset(ann, x[:, TINY_COLUMNS])
         margins = tree.predict(x, raw_score=True, num_threads=1)
-        for name in ("tiny", "full"):
+        for name, score in (("tiny", scores), ("full", margins)):
             settings = config[name]
-            _, flags, votes = decisions(
-                x[:, 0], scores, margins if name == "full" else None, settings
-            )
+            flags, votes = classify(x[:, FULL_NAMES.index("num_writes")], score, settings)
             limit = settings["limit"]
             first = next(
                 (i for i, count in enumerate(evidence(votes, limit)) if count >= limit),

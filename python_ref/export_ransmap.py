@@ -63,12 +63,10 @@ def export(args: argparse.Namespace) -> None:
         raise ValueError(f"Could not find Sentry's Python reference at {ref_path}")
     sys.path.insert(0, str(ref_path))
     from sentry.pipeline import WINDOW_SIZE
-    from sentry.features.activity import ActivityTracker
+    from sentry.archive.trackers import ActivityTracker, LBATracker, RewriteTracker
     from sentry.features.entropy import EntropyTracker
-    from sentry.features.lba import LBATracker
     from sentry.features.patterns import PatternTracker
     from sentry.features.request_size import RequestSizeTracker
-    from sentry.features.rewrite import RewriteTracker
     from sentry.ransmap import load_ransmap
     from sentry.window import WindowController
 

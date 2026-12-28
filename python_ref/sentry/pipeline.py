@@ -1,31 +1,43 @@
 """Extract 128-event windows and build causal classifier inputs."""
 
-from math import log2, sqrt
-
 from export_ransmap import FEATURE_NAMES
 from .event import Op
-from .features.activity import ActivityTracker
+from .features.activity import WindowActivity
 from .features.entropy import EntropyTracker
-from .features.lba import LBATracker
+from .features.lba import RegionTracker
 from .features.patterns import PatternTracker
 from .features.request_size import RequestSizeTracker
-from .features.rewrite import RewriteTracker
+from .features.rewrite import ReadHistory
 from .features.temporal import TemporalTracker
+from .history import SHIFT, History, approach  # Also exported here for older callers.
 from .window import WindowController
 
 WINDOW_SIZE = 128
+NUM_LBA_REGIONS = 32
 RAW = FEATURE_NAMES + ("time_concentration",)
-SHIFT = 6
 
 
-def windows(events, max_lba=500_000_000, *, full=True):
-    """Use a common row layout for both profiles and skip full-only trackers in tiny mode."""
-    trackers = [
-        ActivityTracker(),
-        LBATracker(max_lba, 32),
-        RewriteTracker(max_lba, 32, 32),
-        PatternTracker(),
-    ]
+def windows(events, max_lba=500_000_000, *, full=True, legacy=True):
+    """Keep the original cache layout. CLI inference disables legacy statistics.
+
+    Unused columns are zero-filled. Elapsed seconds and cumulative MiB
+    are reporting outputs only. Incomplete final windows are discarded.
+    """
+    if legacy:
+        from .archive.trackers import ActivityTracker, LBATracker, RewriteTracker
+
+        trackers = [
+            ActivityTracker(),
+            LBATracker(max_lba, NUM_LBA_REGIONS),
+            RewriteTracker(max_lba, NUM_LBA_REGIONS),
+        ]
+    else:
+        trackers = [
+            WindowActivity(),
+            RegionTracker(max_lba, NUM_LBA_REGIONS),
+            ReadHistory(max_lba, NUM_LBA_REGIONS),
+        ]
+    trackers.append(PatternTracker())
     if full:
         trackers.extend([EntropyTracker(), RequestSizeTracker(), TemporalTracker()])
     controller = WindowController(trackers, window_size=WINDOW_SIZE)
@@ -44,42 +56,26 @@ def windows(events, max_lba=500_000_000, *, full=True):
             continue
         f = result.features
         written += f["bytes_written"]
-        row = [f[k] for k in RAW] if full else [f.get(k, 0) for k in RAW]
+        row = [f.get(k, 0) for k in RAW]
         yield (event.timestamp_ns - start) / 1e9, written / 2**20, row
 
 
-def approach(state, target, shift):
-    """Take a power-of-two fraction of the difference, rounding toward the target."""
-    delta = target - state
-    step = (abs(delta) + (1 << shift) - 1) >> shift
-    return state - step if delta < 0 else state + step
+# Ordered measurements, before history. Request size needs a mean internally
+# even though only its deviation reaches the Full classifier.
+TINY_MEASUREMENTS = (
+    "num_writes",
+    "read_write_transition_count",
+    "max_consecutive_writes",
+    "regions_touched",
+    "read_then_write_count",
+    "log_window_duration",
+)
+TINY_DEVIATIONS = TINY_MEASUREMENTS[:3]  # Writes, transitions and longest run.
+TINY_NAMES = tuple("recent_" + k for k in TINY_MEASUREMENTS) + tuple(
+    "deviation_" + k for k in TINY_DEVIATIONS
+)
 
-
-class History:
-    """State belongs to one stream. Store eight fractional bits per input."""
-
-    def __init__(self, shift=SHIFT, deviation_count=None):
-        self.deviation_count = deviation_count
-        self.shift = shift
-        self.mean = None
-        self.deviation = None
-
-    def update(self, values):
-        fixed = [int(x) << 8 for x in values]
-        if self.mean is None:
-            self.mean = fixed
-            self.deviation = [0] * (len(fixed) if self.deviation_count is None else self.deviation_count)
-        else:
-            for i, value in enumerate(fixed):
-                self.mean[i] = approach(self.mean[i], value, self.shift)
-                if i >= len(self.deviation):
-                    continue
-                err = abs(value - self.mean[i])
-                self.deviation[i] = approach(self.deviation[i], err, self.shift)
-        return [(v + 128) >> 8 for v in self.mean + self.deviation]
-
-
-CURRENT = (
+FULL_CURRENT = (
     "num_writes",
     "entropy_mean",
     "entropy_std",
@@ -88,77 +84,68 @@ CURRENT = (
     "regions_touched",
     "read_then_write_count",
     "log_window_duration",
-    "log_request_size",
-    "time_concentration",
 )
-FULL_HISTORY = tuple("recent_" + k for k in CURRENT[:8]) + tuple(
-    "deviation_" + k for k in CURRENT[:5] + CURRENT[8:9]
+CURRENT = FULL_CURRENT + ("log_request_size", "time_concentration")
+FULL_DEVIATIONS = (
+    "num_writes", "entropy_mean", "entropy_std",
+    "read_write_transition_count", "max_consecutive_writes", "log_request_size",
 )
-FULL_NAMES = (
-    CURRENT[:8]
-    + (
-        "time_concentration",
-        "deviation_time_concentration",
-        "recent_time_concentration",
-    )
-    + FULL_HISTORY
+FULL_HISTORY = tuple("recent_" + k for k in FULL_CURRENT) + tuple(
+    "deviation_" + k for k in FULL_DEVIATIONS
 )
-TINY_MEASUREMENTS = (CURRENT[0], *CURRENT[3:8])
-TINY_NAMES = tuple("recent_" + k for k in TINY_MEASUREMENTS) + tuple(
-    "deviation_" + k for k in TINY_MEASUREMENTS[:3]
-)
+FULL_NAMES = FULL_CURRENT + (
+    "time_concentration", "deviation_time_concentration", "recent_time_concentration",
+) + FULL_HISTORY
+# Batch evaluation extracts the same nine signals from the Full vector.
 TINY_COLUMNS = tuple(FULL_NAMES.index(name) for name in TINY_NAMES)
 
 
 def vector(state, values):
+    """Select current, rounded mean and rounded deviation by trained name."""
     history = state.update(values)
-    averages, deviations = history[:10], history[10:]
-    selected = averages[:8] + deviations[:5] + [deviations[8]]
-    return values[:8] + [values[9], deviations[9], averages[9]] + selected
+    signals = dict(zip(CURRENT, values, strict=True))
+    for i, name in enumerate(CURRENT):
+        signals["recent_" + name] = history[i]
+        signals["deviation_" + name] = history[len(CURRENT) + i]
+    return [signals[name] for name in FULL_NAMES]
 
 
-WRITE, MEAN, VAR, TRANSITIONS, STREAK = (
-    RAW.index(k)
-    for k in (
-        "num_writes",
-        "average_write_entropy",
-        "write_entropy_variance",
-        "read_write_transition_count",
-        "max_consecutive_writes",
-    )
-)
-
-
+# Offsets in the shared recording cache, independent of classifier order.
+WRITE = RAW.index("num_writes")
+MEAN = RAW.index("average_write_entropy")
+VAR = RAW.index("write_entropy_variance")
+TRANSITIONS = RAW.index("read_write_transition_count")
+STREAK = RAW.index("max_consecutive_writes")
 REGIONS = RAW.index("lba_regions_touched")
 REWRITE = RAW.index("read_then_write_count")
 DURATION = RAW.index("window_time_ns")
 SIZE = RAW.index("avg_request_bytes")
+CONCENTRATION = RAW.index("time_concentration")
+
+
+def inputs(row, *, full=True):
+    """Scale raw measurements once, before the fixed-point history update."""
+    values = {
+        "num_writes": int(row[WRITE]),
+        "read_write_transition_count": int(row[TRANSITIONS]),
+        "max_consecutive_writes": int(row[STREAK]),
+        "regions_touched": 4 * int(row[REGIONS]),
+        "read_then_write_count": int(row[REWRITE]),
+        "log_window_duration": WindowActivity.log_duration(row[DURATION]),
+    }
+    if full:
+        values.update(
+            entropy_mean=round(128 * row[MEAN]),
+            entropy_std=EntropyTracker.scaled_std(row[VAR]),
+            log_request_size=RequestSizeTracker.log_size(row[SIZE]),
+            time_concentration=int(row[CONCENTRATION]),
+        )
+    return [values[k] for k in (CURRENT if full else TINY_MEASUREMENTS)]
 
 
 def tiny_vector(state, row):
-    """Use only the six metadata measurements during TinyTapeout replay."""
-    values = [
-        int(row[WRITE]), int(row[TRANSITIONS]), int(row[STREAK]),
-        4 * int(row[REGIONS]), int(row[REWRITE]),
-        round(4 * log2(1 + row[DURATION] / 1000)),
-    ]
-    return state.update(values)[:9]
-
-
-def inputs(row):
-    """Compress wide time and size ranges before updating the running statistics."""
-    return [
-        int(row[WRITE]),
-        round(128 * row[MEAN]),
-        round(256 * sqrt(row[VAR])),
-        int(row[TRANSITIONS]),
-        int(row[STREAK]),
-        4 * int(row[REGIONS]),
-        int(row[REWRITE]),
-        round(4 * log2(1 + row[DURATION] / 1000)),
-        round(8 * log2(1 + row[SIZE] / 512)),
-        int(row[-1]),
-    ]
+    """Six rounded means followed by the first three rounded deviations."""
+    return state.update(inputs(row, full=False))[:len(TINY_NAMES)]
 
 
 def transform(rows, shift=SHIFT):

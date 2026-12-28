@@ -7,7 +7,8 @@ from pathlib import Path
 import lightgbm as lgb
 import numpy as np
 
-from sentry.detector import evidence, network
+from sentry.decision import evidence
+from sentry.detector import network
 from sentry.pipeline import FULL_NAMES, TINY_COLUMNS, SHIFT, TINY_NAMES
 from .ann import quantized
 from .ann.model import score_dataset
@@ -26,7 +27,8 @@ def fit(data):
         tree_rows.append(x[np.linspace(0, len(x) - 1, n, dtype=int)])
         # Vary simulated device speed during training only. The same offset
         # applies to the current and smoothed log durations for each example.
-        for rows, columns in ((ann_rows[-1], [5]), (tree_rows[-1], [7, 18])):
+        for rows, names in ((ann_rows[-1], TINY_NAMES), (tree_rows[-1], FULL_NAMES)):
+            columns = [i for i, name in enumerate(names) if name.endswith("log_window_duration")]
             offset = rng.integers(-8, 9, size=(len(rows), 1))
             rows[:, columns] = np.maximum(0, rows[:, columns] + offset)
         targets.extend([label(key)] * n)
@@ -63,7 +65,7 @@ def margins(data, params, scale, tree):
     for key, (x, _, _) in data.items():
         a = score_dataset(ann, x[:, TINY_COLUMNS]) / scale
         t = tree.predict(x, raw_score=True, num_threads=1)
-        yield key, (a, t, x[:, 0] > 0)
+        yield key, (a, t, x[:, FULL_NAMES.index("num_writes")] > 0)
 
 
 def calibrate(data, scale):
