@@ -57,12 +57,11 @@ def trace_csv(run_dir: Path, name: str, scratch: Path) -> Path:
     return dest
 
 
-def export(args: argparse.Namespace) -> None:
-    ref_path = args.sentry.resolve() / "python_ref"
-    if not (ref_path / "main.py").is_file():
-        raise ValueError(f"Could not find Sentry's Python reference at {ref_path}")
-    sys.path.insert(0, str(ref_path))
-    from main import NUM_LBA_REGIONS, WINDOW_SIZE
+def write_recording(
+    writer, run_dir: Path, run_id: str, label: int, scratch_root: Path,
+    *, window_size: int, num_lba_regions: int, max_lba: int,
+) -> tuple[int, int, int]:
+    """Write the complete windows for one recording and return its counts."""
     from sentry.features.activity import ActivityTracker
     from sentry.features.entropy import EntropyTracker
     from sentry.features.lba import LBATracker
@@ -71,6 +70,56 @@ def export(args: argparse.Namespace) -> None:
     from sentry.features.rewrite import RewriteTracker
     from sentry.ransmap import load_ransmap
     from sentry.window import WindowController
+
+    workload = run_dir.parent.name
+    try:
+        with TemporaryDirectory(dir=scratch_root) as scratch:
+            read_csv = trace_csv(run_dir, "ata_read", Path(scratch))
+            write_csv = trace_csv(run_dir, "ata_write", Path(scratch))
+            # Keep exact request sizes, including partial sectors.
+            # LBA stays unchanged and the tracker uses request starts.
+            events = load_ransmap(read_csv, write_csv, logical_block_size_bytes=1)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"{run_id}: {exc}") from exc
+
+    if len(events) < window_size:
+        raise ValueError(f"{run_id}: too few events for a complete window")
+    if max(event.lba for event in events) >= max_lba:
+        raise ValueError(f"{run_id}: an LBA exceeds the configured drive range")
+
+    start_ns = events[0].timestamp_ns
+    controller = WindowController(
+        trackers=[
+            ActivityTracker(), EntropyTracker(),
+            LBATracker(max_lba, num_lba_regions),
+            RewriteTracker(max_lba, num_lba_regions),
+            PatternTracker(), RequestSizeTracker(),
+        ],
+        window_size=window_size,
+    )
+    windows = 0
+    for event in events:
+        result = controller.update(event)
+        if result is None:
+            continue
+        features = [result.features[name] for name in FEATURE_NAMES]
+        if not all(math.isfinite(value) for value in features):
+            raise ValueError(f"{run_id}: non-finite features in window {result.window_index}")
+        first = events[result.window_index * window_size]
+        writer.writerow((
+            *features, label, workload, run_id, result.window_index,
+            first.timestamp_ns - start_ns, event.timestamp_ns - start_ns,
+        ))
+        windows += 1
+    return windows, len(events), sum(event.size_bytes % 512 != 0 for event in events)
+
+
+def export(args: argparse.Namespace) -> None:
+    ref_path = args.sentry.resolve() / "python_ref"
+    if not (ref_path / "main.py").is_file():
+        raise ValueError(f"Could not find Sentry's Python reference at {ref_path}")
+    sys.path.insert(0, str(ref_path))
+    from main import NUM_LBA_REGIONS, WINDOW_SIZE
 
     if args.max_lba < NUM_LBA_REGIONS or args.max_lba % NUM_LBA_REGIONS:
         raise ValueError(f"--max-lba must be a positive multiple of {NUM_LBA_REGIONS}")
@@ -120,47 +169,12 @@ def export(args: argparse.Namespace) -> None:
             for split, workload, run_dir in runs:
                 run_id = run_dir.relative_to(dataset).as_posix()
                 label = LABELS[workload]
-                try:
-                    with TemporaryDirectory(dir=staging_path) as scratch:
-                        read_csv = trace_csv(run_dir, "ata_read", Path(scratch))
-                        write_csv = trace_csv(run_dir, "ata_write", Path(scratch))
-                        # Keep exact request sizes, including partial sectors.
-                        # LBA stays unchanged and the tracker uses request starts.
-                        events = load_ransmap(read_csv, write_csv, logical_block_size_bytes=1)
-                except (OSError, ValueError) as exc:
-                    raise ValueError(f"{run_id}: {exc}") from exc
-
-                if len(events) < WINDOW_SIZE:
-                    raise ValueError(f"{run_id}: too few events for a complete window")
-                if max(event.lba for event in events) >= args.max_lba:
-                    raise ValueError(f"{run_id}: an LBA exceeds the configured drive range")
-
-                total_events += len(events)
-                unaligned_events += sum(event.size_bytes % 512 != 0 for event in events)
-                start_ns = events[0].timestamp_ns
-                controller = WindowController(
-                    trackers=[
-                        ActivityTracker(), EntropyTracker(),
-                        LBATracker(args.max_lba, NUM_LBA_REGIONS),
-                        RewriteTracker(args.max_lba, NUM_LBA_REGIONS),
-                        PatternTracker(), RequestSizeTracker(),
-                    ],
-                    window_size=WINDOW_SIZE,
+                windows, event_count, partial_sectors = write_recording(
+                    writers[split], run_dir, run_id, label, staging_path,
+                    window_size=WINDOW_SIZE, num_lba_regions=NUM_LBA_REGIONS, max_lba=args.max_lba,
                 )
-                windows = 0
-                for event in events:
-                    result = controller.update(event)
-                    if result is None:
-                        continue
-                    features = [result.features[name] for name in FEATURE_NAMES]
-                    if not all(math.isfinite(value) for value in features):
-                        raise ValueError(f"{run_id}: non-finite features in window {result.window_index}")
-                    first = events[result.window_index * WINDOW_SIZE]
-                    writers[split].writerow((
-                        *features, label, workload, run_id, result.window_index,
-                        first.timestamp_ns - start_ns, event.timestamp_ns - start_ns,
-                    ))
-                    windows += 1
+                total_events += event_count
+                unaligned_events += partial_sectors
                 window_counts[split, label] += windows
                 run_counts[split, label] += 1
                 print(f"{split:5} {label} {run_id}: {windows:,} windows", flush=True)

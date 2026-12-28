@@ -5,8 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..dataset import read_dataset
-from ..metrics import print_evaluation
+from ..evaluation import add_evaluation_argument, evaluate_csv
 from .model import load_model
 
 
@@ -15,16 +14,17 @@ def main() -> None:
     parser.add_argument("test", type=Path, help="Held-out feature CSV")
     parser.add_argument("--model", type=Path, default=Path("build/ann-deep.json"),
                         help="Saved model JSON (default: build/ann-deep.json)")
+    add_evaluation_argument(parser)
     args = parser.parse_args()
 
     try:
         model = load_model(args.model)
-        features, labels = read_dataset(args.test)
-        predictions = model.predict_dataset(features)
+        evaluate_csv(
+            args.test, model.score_dataset, model.threshold,
+            level=args.level,
+        )
     except (OSError, ValueError, TypeError, KeyError) as exc:
         parser.exit(1, f"{exc}\n")
-
-    print_evaluation(labels, predictions)
 
 
 if __name__ == "__main__":
