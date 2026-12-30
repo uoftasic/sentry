@@ -19,6 +19,7 @@ project:
   source_files:
     - "input_receiver.sv"
     - "project.sv"
+    - "sentry_core.sv"
     - "window_controller.sv"
 
 # The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
@@ -35,24 +36,24 @@ pinout:
   ui[7]: "data_in[7]"
 
   # Outputs
-  uo[0]: "data_out[0]"
-  uo[1]: "data_out[1]"
-  uo[2]: "data_out[2]"
-  uo[3]: "data_out[3]"
-  uo[4]: "data_out[4]"
-  uo[5]: "data_out[5]"
-  uo[6]: "data_out[6]"
-  uo[7]: "data_out[7]"
+  uo[0]: "prediction"
+  uo[1]: "prediction_valid"
+  uo[2]: "block_request"
+  uo[3]: ""
+  uo[4]: ""
+  uo[5]: ""
+  uo[6]: ""
+  uo[7]: ""
 
   # Bidirectional pins
-  uio[0]: "input_valid"
-  uio[1]: "input_ready"
-  uio[2]: "output_valid"
-  uio[3]: "reserved"
-  uio[4]: "reserved"
-  uio[5]: "reserved"
-  uio[6]: "reserved"
-  uio[7]: "reserved"
+  uio[0]: "data_in[8]"
+  uio[1]: "data_in[9]"
+  uio[2]: "data_in[10]"
+  uio[3]: "data_in[11]"
+  uio[4]: "data_in[12]"
+  uio[5]: "data_in[13]"
+  uio[6]: "data_in[14]"
+  uio[7]: "data_in[15]"
 
 # Do not change!
 yaml_version: 6

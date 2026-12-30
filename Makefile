@@ -14,11 +14,12 @@ UNIT_MODULES := $(patsubst test_%,%,$(basename $(notdir $(UNIT_TEST_FILES))))
 # Compile only the module under test so errors in unrelated RTL don't block unit tests.
 UNIT_SOURCES := $(filter %/$(MODULE).sv %/$(MODULE).v,$(RTL_SOURCES))
 
-.PHONY: help test unit unit-all test-all gate-test compile lint check doctor sources tests clean
+.PHONY: help test test-core unit unit-all test-all gate-test compile lint check doctor sources tests clean
 
 help:
 	@echo "Available targets:"
-	@echo "  make test                  Run integration tests"
+	@echo "  make test                  Run TinyTapeout integration tests"
+	@echo "  make test-core             Run the core testbench for TinyTapeout and FPGA"
 	@echo "  make unit MODULE=<name>    Run unit test for one RTL module"
 	@echo "  make unit-all              Run all detected unit tests"
 	@echo "  make test-all              Run unit and integration tests"
@@ -72,7 +73,16 @@ endif
 	cat $$summary; \
 	test $$failed -eq 0
 
-test-all: unit-all test
+test-core:
+	@mkdir -p $(BUILD_DIR)
+	@for full in 0 1; do \
+		iverilog -g2012 -Wall -s test_sentry_core -Ptest_sentry_core.FULL=$$full \
+			-o $(BUILD_DIR)/test_sentry_core.vvp \
+			$(SRC_DIR)/sentry_core.sv $(TEST_DIR)/integration/test_sentry_core.sv || exit 1; \
+		vvp $(BUILD_DIR)/test_sentry_core.vvp || exit 1; \
+	done
+
+test-all: unit-all test-core test
 
 gate-test:
 	$(MAKE) -C $(TEST_DIR) GATES=yes
@@ -124,4 +134,5 @@ tests:
 clean:
 	$(MAKE) -C $(TEST_DIR) clean
 	rm -f $(TEST_DIR)/tb.fst $(BUILD_DIR)/sentry.vvp $(BUILD_DIR)/unit/summary.txt
+	rm -f $(BUILD_DIR)/test_sentry_core.vvp
 	rm -f $(BUILD_DIR)/unit/test_*.vvp $(BUILD_DIR)/unit/test_*.fst
