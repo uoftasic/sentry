@@ -10,6 +10,7 @@ SRC_DIR := $(abspath $(CURDIR)/../src)
 PROJECT_SOURCES := $(sort \
 	$(wildcard $(SRC_DIR)/*.v) \
 	$(wildcard $(SRC_DIR)/*.sv) \
+	$(wildcard $(SRC_DIR)/features/*.sv) \
 )
 
 ifneq ($(GATES),yes)

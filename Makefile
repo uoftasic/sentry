@@ -8,6 +8,7 @@ BUILD_DIR := build
 RTL_SOURCES := $(sort \
 	$(wildcard $(SRC_DIR)/*.v) \
 	$(wildcard $(SRC_DIR)/*.sv) \
+	$(wildcard $(SRC_DIR)/features/*.sv) \
 )
 
 # Unit testbenches: test/unit/test_<module>.sv, top-level module test_<module>.

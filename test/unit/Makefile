@@ -18,6 +18,7 @@ SRC_DIR := $(REPO_ROOT)/src
 RTL_SOURCES := $(sort \
 	$(wildcard $(SRC_DIR)/*.v) \
 	$(wildcard $(SRC_DIR)/*.sv) \
+	$(wildcard $(SRC_DIR)/features/*.sv) \
 )
 
 VERILOG_SOURCES := $(RTL_SOURCES)
