@@ -5,12 +5,10 @@ TEST_DIR := test
 UNIT_TEST_DIR := $(TEST_DIR)/unit
 BUILD_DIR := build
 
-RTL_SOURCES := $(sort \
-	$(wildcard $(SRC_DIR)/*.v) \
-	$(wildcard $(SRC_DIR)/*.sv) \
-)
+RTL_SOURCES := $(sort $(shell find $(SRC_DIR) -type f \( -name '*.v' -o -name '*.sv' \)))
 
-UNIT_TEST_FILES := $(sort $(wildcard $(UNIT_TEST_DIR)/test_*.py))
+# Unit testbenches: test/unit/test_<module>.sv, top-level module test_<module>.
+UNIT_TEST_FILES := $(sort $(wildcard $(UNIT_TEST_DIR)/test_*.sv))
 UNIT_MODULES := $(patsubst test_%,%,$(basename $(notdir $(UNIT_TEST_FILES))))
 
 .PHONY: help test unit unit-all test-all gate-test compile lint check doctor sources tests clean
@@ -37,7 +35,16 @@ unit:
 ifndef MODULE
 	$(error MODULE is required. Usage: make unit MODULE=<module_name>)
 endif
-	$(MAKE) -C $(UNIT_TEST_DIR) DUT_MODULE=$(MODULE)
+	@mkdir -p $(BUILD_DIR)/unit
+	iverilog \
+		-g2012 \
+		-Wall \
+		-I$(SRC_DIR) \
+		-s test_$(MODULE) \
+		-o $(BUILD_DIR)/unit/test_$(MODULE).vvp \
+		$(RTL_SOURCES) \
+		$(UNIT_TEST_DIR)/test_$(MODULE).sv
+	vvp $(BUILD_DIR)/unit/test_$(MODULE).vvp
 
 unit-all:
 	@if [ -z "$(strip $(UNIT_MODULES))" ]; then \

@@ -1,31 +1,38 @@
 """Extract 128-event windows and build causal classifier inputs."""
 
-from export_ransmap import FEATURE_NAMES
 from .event import Op
-from .features.activity import ActivityTracker
+from .features.activity import WindowActivity
 from .features.entropy import EntropyTracker
-from .features.lba import LBATracker
+from .features.lba import RegionTracker
 from .features.patterns import PatternTracker
 from .features.request_size import RequestSizeTracker
-from .features.rewrite import RewriteTracker
+from .features.rewrite import ReadHistory
 from .features.temporal import TemporalTracker
 from .history import SHIFT, History, approach  # Also exported here for older callers.
 from .window import WindowController
 
 WINDOW_SIZE = 128
-RAW = FEATURE_NAMES + ("time_concentration",)
+NUM_LBA_REGIONS = 32
+RAW = (
+    "num_writes",
+    "average_write_entropy",
+    "write_entropy_variance",
+    "read_write_transition_count",
+    "max_consecutive_writes",
+    "lba_regions_touched",
+    "read_then_write_count",
+    "window_time_ns",
+    "avg_request_bytes",
+    "time_concentration",
+)
 
 
-def windows(events, max_lba=500_000_000, *, full=True, legacy=True):
-    """Keep the original cache layout. CLI inference disables legacy statistics.
-
-    Unused columns are zero-filled. Elapsed seconds and cumulative MiB
-    are reporting outputs only. Incomplete final windows are discarded.
-    """
+def windows(events, max_lba=500_000_000, *, full=True):
+    """Emit one row per complete window. Seconds and MiB are for reporting."""
     trackers = [
-        ActivityTracker(legacy=legacy),
-        LBATracker(max_lba, 32, legacy=legacy),
-        RewriteTracker(max_lba, 32, 32, legacy=legacy),
+        WindowActivity(),
+        RegionTracker(max_lba, NUM_LBA_REGIONS),
+        ReadHistory(max_lba, NUM_LBA_REGIONS),
         PatternTracker(),
     ]
     if full:
@@ -46,7 +53,8 @@ def windows(events, max_lba=500_000_000, *, full=True, legacy=True):
             continue
         f = result.features
         written += f["bytes_written"]
-        row = [f.get(k, 0) for k in RAW]
+        # Tiny leaves the Full-only columns empty in the shared row layout.
+        row = [f[k] for k in RAW] if full else [f.get(k, 0) for k in RAW]
         yield (event.timestamp_ns - start) / 1e9, written / 2**20, row
 
 
@@ -60,7 +68,7 @@ TINY_MEASUREMENTS = (
     "read_then_write_count",
     "log_window_duration",
 )
-TINY_DEVIATIONS = ("num_writes", "read_write_transition_count", "max_consecutive_writes")
+TINY_DEVIATIONS = TINY_MEASUREMENTS[:3]  # Writes, transitions and longest run.
 TINY_NAMES = tuple("recent_" + k for k in TINY_MEASUREMENTS) + tuple(
     "deviation_" + k for k in TINY_DEVIATIONS
 )
@@ -101,24 +109,15 @@ def vector(state, values):
 
 
 # Offsets in the shared recording cache, independent of classifier order.
-WRITE, MEAN, VAR, TRANSITIONS, STREAK = (
-    RAW.index(k)
-    for k in (
-        "num_writes",
-        "average_write_entropy",
-        "write_entropy_variance",
-        "read_write_transition_count",
-        "max_consecutive_writes",
-    )
-)
-
-
+WRITE = RAW.index("num_writes")
+MEAN = RAW.index("average_write_entropy")
+VAR = RAW.index("write_entropy_variance")
+TRANSITIONS = RAW.index("read_write_transition_count")
+STREAK = RAW.index("max_consecutive_writes")
 REGIONS = RAW.index("lba_regions_touched")
 REWRITE = RAW.index("read_then_write_count")
 DURATION = RAW.index("window_time_ns")
 SIZE = RAW.index("avg_request_bytes")
-
-
 CONCENTRATION = RAW.index("time_concentration")
 
 
@@ -130,7 +129,7 @@ def inputs(row, *, full=True):
         "max_consecutive_writes": int(row[STREAK]),
         "regions_touched": 4 * int(row[REGIONS]),
         "read_then_write_count": int(row[REWRITE]),
-        "log_window_duration": ActivityTracker.log_duration(row[DURATION]),
+        "log_window_duration": WindowActivity.log_duration(row[DURATION]),
     }
     if full:
         values.update(

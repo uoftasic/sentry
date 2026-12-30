@@ -8,11 +8,11 @@ from pathlib import Path
 
 import numpy as np
 
-from sentry.classifiers import TsetlinClassifier
+from sentry.archive.tsetlin import TsetlinClassifier
 
 from ..dataset import FEATURE_NAMES, read_dataset
-from ..metrics import print_evaluation
-from .model import predict_dataset
+from ..evaluation import add_evaluation_argument, evaluate_csv
+from .model import predict_dataset, score_dataset
 
 
 def fit_cutoffs(features: np.ndarray, count: int) -> list[list[float]]:
@@ -44,6 +44,7 @@ def main() -> None:
     parser.add_argument("--state-bits", type=int, default=4, help="Counter width in bits (default: 4)")
     parser.add_argument("--threshold", type=int, default=0, help="Decision threshold (default: 0)")
     parser.add_argument("--seed", type=int, default=42, help="Random seed (default: 42)")
+    add_evaluation_argument(parser)
     args = parser.parse_args()
 
     if args.epochs < 1 or args.cutoffs < 1:
@@ -90,10 +91,11 @@ def main() -> None:
             "training_accuracy_by_epoch": training_accuracy,
         }
         if args.test:
-            test_features, test_labels = read_dataset(args.test)
-            predictions = predict_dataset(model, test_features)
-            result["test_accuracy"] = float(np.mean(predictions == test_labels))
-            print_evaluation(test_labels, predictions)
+            result["test_accuracy"] = evaluate_csv(
+                args.test, lambda features: score_dataset(model, features), model.threshold,
+                level=args.level,
+            )
+            result["test_accuracy_level"] = args.level
 
         output = json.dumps(result, indent=2, allow_nan=False)
         args.output.parent.mkdir(parents=True, exist_ok=True)

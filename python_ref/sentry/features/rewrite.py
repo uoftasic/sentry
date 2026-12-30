@@ -4,8 +4,13 @@ from ..event import Event, Op
 from ..tracker import FeatureTracker
 
 
-class RewriteTracker(FeatureTracker):
-    """Tracks writes to recently read LBA regions using rotating bitmaps."""
+class ReadHistory(FeatureTracker):
+    """Both profiles count writes hitting either 32-bit starting-LBA read mask.
+
+    Process the op before rotating every 32 events (all ops). Hits never
+    consume bits. Both masks and rotation phase persist across windows.
+    Only the hit count resets.
+    """
 
     def __init__(
         self,
@@ -36,66 +41,20 @@ class RewriteTracker(FeatureTracker):
         )
         region_bit = 1 << region
 
-        if event.op == Op.READ: # Set the bit corresponding to the region
+        if event.op == Op.READ:
             self.current_bitmap |= region_bit
         elif event.op == Op.WRITE:
-            self._write_count += 1
-            # If the region was read in one of the previous bitmaps, add to the counter
             if (self.current_bitmap | self.previous_bitmap) & region_bit:
                 self._recent_read_write_count += 1
 
         self.events_since_rotation += 1
-        # Rotate the bitmaps
         if self.events_since_rotation == self.rotation_events:
             self.previous_bitmap = self.current_bitmap
             self.current_bitmap = 0
             self.events_since_rotation = 0
 
     def features(self) -> dict[str, int | float]:
-        """Return read-then-write count and fraction for this window."""
-        return {
-            "read_then_write_count": self._recent_read_write_count,
-            "read_then_write_fraction": (
-                self._recent_read_write_count / self._write_count
-                if self._write_count
-                else 0.0
-            ),
-        }
+        return {"read_then_write_count": self._recent_read_write_count}
 
     def reset_window(self) -> None:
-        """Reset statistics. Don't reset history since it would work across windows"""
-        self._write_count = 0
         self._recent_read_write_count = 0
-
-
-if __name__ == "__main__":
-    tracker = RewriteTracker(max_lba=100, num_regions=4, rotation_events=3)
-    test_events = (
-        Event(Op.READ, 0, 10, 1),
-        Event(Op.WRITE, 1, 10, 1),  # Current-bitmap hit.
-        Event(Op.OTHER, 2, 90, 1),  # Rotates current into previous.
-        Event(Op.WRITE, 3, 10, 1),  # Previous-bitmap hit.
-        Event(Op.WRITE, 4, 60, 1),  # Different-region miss.
-        Event(Op.OTHER, 5, 0, 1),   # Second rotation expires the read.
-        Event(Op.WRITE, 6, 10, 1),  # Expired-region miss.
-    )
-
-    for event in test_events:
-        tracker.update(event)
-        print(
-            f"op={event.op.name}, lba={event.lba}, "
-            f"current={tracker.current_bitmap:04b}, "
-            f"previous={tracker.previous_bitmap:04b}, "
-            f"features={tracker.features()}"
-        )
-
-    assert tracker.features() == {
-        "read_then_write_count": 2,
-        "read_then_write_fraction": 0.5,
-    }
-    tracker.reset_window()
-    assert tracker.features() == {
-        "read_then_write_count": 0,
-        "read_then_write_fraction": 0.0,
-    }
-    print("RewriteTracker tests passed")

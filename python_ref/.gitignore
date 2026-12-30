@@ -1,0 +1,11 @@
+!/.gitignore
+/build/
+/dataset/
+/RanSMAP/
+ata_read.csv
+ata_read.zip
+ata_write.csv
+ata_write.zip
+__pycache__/
+*.pyc
+.venv/

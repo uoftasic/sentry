@@ -19,8 +19,8 @@ class TreeNode:
     Leaf node (``is_leaf`` True):
         value       : constant contribution added to the ensemble score
 
-    Field layout is fixed-width on purpose: in RTL every node is one ROM word
-    with the same bit fields, whether it is a leaf or an internal node.
+    Full uses floating thresholds and leaf values. ROM export assigns
+    addresses only. No fixed-point approximation is specified.
     """
 
     is_leaf: bool
@@ -36,7 +36,9 @@ class DecisionTreeClassifier(Classifier):
 
     This class is feature-agnostic: it only ever sees an ordered numeric
     feature vector. The model is a list of flat ``TreeNode`` arrays. Scoring
-    sums the leaf value reached in every tree, then applies the boosting bias.
+    starts with the bias and adds one leaf per tree in file order. Full
+    uses score() with the strict comparison in decision.py. The inclusive
+    predict() method below belongs to the baseline API.
     """
 
     def __init__(

@@ -1,13 +1,20 @@
 from __future__ import annotations
 
-from math import log2
+from math import log2, sqrt
 
 from ..event import Event, Op
 from ..tracker import FeatureTracker
 
 
 class EntropyTracker(FeatureTracker):
-    """Estimates write entropy and tracks entropy statistics over a window."""
+    """Full only. Use normalized WRITE entropy or the first 256 sample bytes.
+
+    A sample takes precedence (8-bit histogram, count-log LUT, bits/byte
+    divided by eight). Nibble and priority modes are experiments. Clear
+    count and both sums per window. Zero writes yield two zeros. Scale
+    normalized mean by 128 and population standard deviation by 256.
+    LUT entries, moments and sqrt are floating point in this reference.
+    """
 
     def __init__(
         self,
@@ -49,6 +56,10 @@ class EntropyTracker(FeatureTracker):
             else ()
         )
         self.reset_window()
+
+    @staticmethod
+    def scaled_std(variance):
+        return round(256 * sqrt(variance))
 
     def estimate_entropy(self, data_sample: bytes) -> float:
         """Estimate Shannon entropy in bits per byte from one write sample."""
@@ -97,7 +108,7 @@ class EntropyTracker(FeatureTracker):
             return
 
         entropy = (
-            self.estimate_entropy(event.data_sample)
+            self.estimate_entropy(event.data_sample) / 8.0
             if event.data_sample is not None
             else event.entropy
         )
@@ -163,13 +174,13 @@ if __name__ == "__main__":
             assert entropies[0] == 0.0 and entropies[-1] == 8.0
 
     tracker = EntropyTracker()
-    tracker.update(Event(Op.READ, 0, 0, 1, entropy=8.0))
+    tracker.update(Event(Op.READ, 0, 0, 1, entropy=1.0))
     tracker.update(Event(Op.WRITE, 1, 0, 1))
-    tracker.update(Event(Op.WRITE, 2, 0, 1, entropy=8.0))
+    tracker.update(Event(Op.WRITE, 2, 0, 1, entropy=1.0))
     tracker.update(Event(Op.WRITE, 3, 0, 1, data_sample=constant_sample))
     assert tracker.features() == {
-        "average_write_entropy": 4.0,
-        "write_entropy_variance": 16.0,
+        "average_write_entropy": 0.5,
+        "write_entropy_variance": 0.25,
     }
 
     tracker.reset_window()

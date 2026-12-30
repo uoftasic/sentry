@@ -13,8 +13,8 @@ import numpy as np
 from sentry.classifiers import DecisionTreeClassifier
 
 from ..dataset import read_dataset
-from ..metrics import print_evaluation
-from .model import model_payload, predict_dataset
+from ..evaluation import add_evaluation_argument, evaluate_csv
+from .model import model_payload, predict_dataset, score_dataset
 
 
 def main() -> None:
@@ -33,6 +33,7 @@ def main() -> None:
                         help="Decision threshold on the raw score (default: 0.0)")
     parser.add_argument("--threads", type=int, default=4, help="Training threads (default: 4)")
     parser.add_argument("--seed", type=int, default=42, help="Random seed (default: 42)")
+    add_evaluation_argument(parser)
     args = parser.parse_args()
 
     if min(args.trees, args.max_depth, args.min_leaf_rows, args.threads) < 1:
@@ -81,10 +82,11 @@ def main() -> None:
 
         if args.test:
             # These windows are held out until the trees are finished.
-            test_features, test_labels = read_dataset(args.test)
-            predictions = predict_dataset(model, test_features)
-            result["test_accuracy"] = float(np.mean(predictions == test_labels))
-            print_evaluation(test_labels, predictions)
+            result["test_accuracy"] = evaluate_csv(
+                args.test, lambda features: score_dataset(model, features), model.threshold,
+                level=args.level, inclusive=True,
+            )
+            result["test_accuracy_level"] = args.level
 
         output = json.dumps(result, indent=2, allow_nan=False)
         args.output.parent.mkdir(parents=True, exist_ok=True)

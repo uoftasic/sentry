@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from sentry.classifiers import TsetlinClassifier
+from sentry.archive.tsetlin import TsetlinClassifier
 
 from ..dataset import FEATURE_NAMES
 
@@ -39,8 +39,8 @@ def load_model(path: Path) -> TsetlinClassifier:
     return model
 
 
-def predict_dataset(model: TsetlinClassifier, features: np.ndarray) -> np.ndarray:
-    """Evaluate the reference clause masks in batches for large feature CSVs."""
+def score_dataset(model: TsetlinClassifier, features: np.ndarray) -> np.ndarray:
+    """Compute the net clause vote for each feature row."""
     if features.ndim != 2 or features.shape[1] != model.num_features:
         raise ValueError(f"Expected feature rows with {model.num_features} columns")
 
@@ -50,7 +50,7 @@ def predict_dataset(model: TsetlinClassifier, features: np.ndarray) -> np.ndarra
         for index, mask in enumerate(model.clause_masks)
         if mask
     ]
-    predictions = np.empty(len(features), dtype=bool)
+    scores = np.empty(len(features), dtype=int)
     for start in range(0, len(features), 16_384):
         rows = features[start:start + 16_384]
         bits = np.concatenate(
@@ -61,5 +61,9 @@ def predict_dataset(model: TsetlinClassifier, features: np.ndarray) -> np.ndarra
         votes = np.zeros(len(rows), dtype=int)
         for sign, included in clauses:
             votes += sign * np.all(literals[:, included], axis=1)
-        predictions[start:start + len(rows)] = votes > model.threshold
-    return predictions
+        scores[start:start + len(rows)] = votes
+    return scores
+
+
+def predict_dataset(model: TsetlinClassifier, features: np.ndarray) -> np.ndarray:
+    return score_dataset(model, features) > model.threshold

@@ -14,8 +14,8 @@ from sklearn.preprocessing import StandardScaler
 from sentry.classifiers import ANNClassifier
 
 from ..dataset import read_dataset
-from ..metrics import print_evaluation
-from .model import model_payload, predict_dataset
+from ..evaluation import add_evaluation_argument, evaluate_csv
+from .model import model_payload, predict_dataset, score_dataset
 
 
 def to_reference_model(
@@ -52,6 +52,7 @@ def main() -> None:
     parser.add_argument("--threshold", type=float, default=0.0,
                         help="Decision threshold on the raw score (default: 0.0)")
     parser.add_argument("--seed", type=int, default=42, help="Random seed (default: 42)")
+    add_evaluation_argument(parser)
     args = parser.parse_args()
 
     if min(args.hidden_units, args.epochs, args.batch_size) < 1:
@@ -109,10 +110,11 @@ def main() -> None:
         }
         result["training_accuracy_by_epoch"] = training_accuracy
         if args.test:
-            test_features, test_labels = read_dataset(args.test)
-            predictions = predict_dataset(model, test_features)
-            result["test_accuracy"] = float(np.mean(predictions == test_labels))
-            print_evaluation(test_labels, predictions)
+            result["test_accuracy"] = evaluate_csv(
+                args.test, lambda features: score_dataset(model, features), model.threshold,
+                level=args.level,
+            )
+            result["test_accuracy_level"] = args.level
 
         output = json.dumps(result, indent=2, allow_nan=False)
         args.output.parent.mkdir(parents=True, exist_ok=True)

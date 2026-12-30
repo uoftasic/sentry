@@ -12,7 +12,7 @@ from sklearn.neural_network import MLPClassifier
 from sklearn.preprocessing import StandardScaler
 
 from ..dataset import read_dataset
-from ..metrics import print_evaluation
+from ..evaluation import add_evaluation_argument, evaluate_csv, evaluate_scores, load_evaluation_dataset
 from .model import HIDDEN_LAYERS, DeepANNClassifier, model_payload
 
 
@@ -47,6 +47,7 @@ def main() -> None:
     parser.add_argument("--threshold", type=float, default=0.0,
                         help="Decision threshold on the raw score (default: 0.0)")
     parser.add_argument("--seed", type=int, default=42, help="Random seed (default: 42)")
+    add_evaluation_argument(parser)
     args = parser.parse_args()
 
     if min(*args.hidden_units, args.epochs, args.batch_size) < 1:
@@ -70,7 +71,7 @@ def main() -> None:
         if len(np.unique(labels)) != 2:
             raise ValueError("The training CSV must contain both run labels, 0 and 1")
 
-        validation = read_dataset(args.validation) if args.validation else None
+        validation = load_evaluation_dataset(args.validation, args.level) if args.validation else None
         # Only training windows determine the feature scales and learned weights.
         scaler = StandardScaler()
         scaled_features = np.ascontiguousarray(scaler.fit_transform(features))
@@ -97,8 +98,8 @@ def main() -> None:
             if validation is None:
                 selected_model, selected_epoch = model, epoch
             else:
-                val_features, val_labels = validation
-                val_accuracy = float(np.mean(model.predict_dataset(val_features) == val_labels))
+                val_scores = model.score_dataset(validation.features)
+                val_accuracy = evaluate_scores(validation, val_scores, model.threshold, report=False)
                 validation_accuracy.append(val_accuracy)
                 message += f"  validation accuracy {val_accuracy:.2%}"
                 # Use the earliest epoch at the highest validation accuracy.
@@ -121,13 +122,14 @@ def main() -> None:
         result["training_accuracy_by_epoch"] = training_accuracy
         if validation is not None:
             result["validation_accuracy_by_epoch"] = validation_accuracy
+            result["validation_accuracy_level"] = args.level
 
         if args.test:
             # Test windows are read only after model selection is complete.
-            test_features, test_labels = read_dataset(args.test)
-            predictions = selected_model.predict_dataset(test_features)
-            result["test_accuracy"] = float(np.mean(predictions == test_labels))
-            print_evaluation(test_labels, predictions)
+            result["test_accuracy"] = evaluate_csv(
+                args.test, selected_model.score_dataset, selected_model.threshold, level=args.level,
+            )
+            result["test_accuracy_level"] = args.level
 
         output = json.dumps(result, indent=2, allow_nan=False)
         args.output.parent.mkdir(parents=True, exist_ok=True)

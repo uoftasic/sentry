@@ -1,4 +1,9 @@
-"""A small feed-forward classifier with one ReLU hidden layer."""
+"""TinyTapeout uses 9 integer inputs and 4 ReLUs. No inference normalization.
+
+The common scorer stores floats for older models. Shipped weights and sums
+are integral. Use signed 6-bit hidden weights, 16-bit hidden biases, 8-bit
+output weights and a 24-bit output bias. No intermediate clipping or shifts
+besides ReLU. See training/pack.py for the configuration word order."""
 
 from __future__ import annotations
 
