@@ -28,15 +28,15 @@ module pattern_tracker (
     end else if (event_en & ~window_end & event_ready) begin
       if (opcode == opcode_t::Read) begin
         consecutive_writes <= 8'b0;
-        if (prevOpcode == opcode_t::Write)  // if prev is write, add 1 to counter
+        if (prevOpcode == opcode_t::Write) // if prev is write, add 1 to counter
           read_write_transition_count <= read_write_transition_count + 1'b1;
       end else if (opcode == opcode_t::Write) begin
         consecutive_writes <= consecutive_writes + 1'b1;
-        if (prevOpcode == opcode_t::Read)  // if prev is read, add 1 to counter
+        if (prevOpcode == opcode_t::Read) // if prev is read, add 1 to counter
           read_write_transition_count <= read_write_transition_count + 1'b1;
         if (consecutive_writes >= max_consecutive_writes)
           max_consecutive_writes <= consecutive_writes + 1'b1;
-      end else begin  // other
+      end else begin // other
         consecutive_writes <= 8'b0;
       end
       prevOpcode <= opcode;
