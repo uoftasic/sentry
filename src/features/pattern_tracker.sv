@@ -19,20 +19,20 @@ module pattern_tracker (
 
   always @(posedge clk) begin
     if (~reset_n) begin
-      prevOpcode <= opcode_t::Other;
+      prevOpcode <= types::OP_OTHER;
       consecutive_writes <= 8'b0;
       event_ready <= 1'b1;
       feature_valid <= 1'b0;
       read_write_transition_count <= 8'b0;
       max_consecutive_writes <= 8'b0;
     end else if (event_en & ~window_end & event_ready) begin
-      if (opcode == opcode_t::Read) begin
+      if (opcode == types::OP_READ) begin
         consecutive_writes <= 8'b0;
-        if (prevOpcode == opcode_t::Write) // if prev is write, add 1 to counter
+        if (prevOpcode == types::OP_WRITE) // if prev is write, add 1 to counter
           read_write_transition_count <= read_write_transition_count + 1'b1;
-      end else if (opcode == opcode_t::Write) begin
+      end else if (opcode == types::OP_WRITE) begin
         consecutive_writes <= consecutive_writes + 1'b1;
-        if (prevOpcode == opcode_t::Read) // if prev is read, add 1 to counter
+        if (prevOpcode == types::OP_READ) // if prev is read, add 1 to counter
           read_write_transition_count <= read_write_transition_count + 1'b1;
         if (consecutive_writes >= max_consecutive_writes)
           max_consecutive_writes <= consecutive_writes + 1'b1;
@@ -44,7 +44,7 @@ module pattern_tracker (
       event_ready   <= 1'b0;
       feature_valid <= 1'b1;
     end else if (window_reset) begin
-      prevOpcode <= opcode_t::Other;
+      prevOpcode <= types::OP_OTHER;
       consecutive_writes <= 8'b0;
       event_ready <= 1'b1;
       feature_valid <= 1'b0;
