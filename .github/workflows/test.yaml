@@ -24,7 +24,20 @@ jobs:
         run: pip install -r test/requirements.txt
 
       - name: Run SystemVerilog unit tests
+        id: unit
         run: make unit-all
+
+      - name: Unit test summary
+        if: always() && hashFiles('build/unit/summary.txt') != ''
+        run: sed 's/^/    /' build/unit/summary.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload unit waveforms on failure
+        if: failure() && steps.unit.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-waveforms
+          path: build/unit/*.fst
+          if-no-files-found: ignore
 
       - name: Run integration tests
         if: always()

@@ -11,6 +11,9 @@ RTL_SOURCES := $(sort $(shell find $(SRC_DIR) -type f \( -name '*.v' -o -name '*
 UNIT_TEST_FILES := $(sort $(wildcard $(UNIT_TEST_DIR)/test_*.sv))
 UNIT_MODULES := $(patsubst test_%,%,$(basename $(notdir $(UNIT_TEST_FILES))))
 
+# Compile only the module under test so errors in unrelated RTL don't block unit tests.
+UNIT_SOURCES := $(filter %/$(MODULE).sv %/$(MODULE).v,$(RTL_SOURCES))
+
 .PHONY: help test unit unit-all test-all gate-test compile lint check doctor sources tests clean
 
 help:
@@ -36,26 +39,38 @@ ifndef MODULE
 	$(error MODULE is required. Usage: make unit MODULE=<module_name>)
 endif
 	@mkdir -p $(BUILD_DIR)/unit
+	@rm -f $(BUILD_DIR)/unit/test_$(MODULE).fst
 	iverilog \
 		-g2012 \
 		-Wall \
 		-I$(SRC_DIR) \
 		-s test_$(MODULE) \
 		-o $(BUILD_DIR)/unit/test_$(MODULE).vvp \
-		$(RTL_SOURCES) \
+		$(UNIT_SOURCES) \
 		$(UNIT_TEST_DIR)/test_$(MODULE).sv
-	vvp $(BUILD_DIR)/unit/test_$(MODULE).vvp
+	vvp $(BUILD_DIR)/unit/test_$(MODULE).vvp -fst
 
 unit-all:
-	@if [ -z "$(strip $(UNIT_MODULES))" ]; then \
-		echo "No unit tests found."; \
-	else \
-		set -e; \
-		for module in $(UNIT_MODULES); do \
-			echo "==> Running unit test: $$module"; \
-			$(MAKE) unit MODULE=$$module; \
-		done; \
-	fi
+ifeq ($(strip $(UNIT_MODULES)),)
+	$(error No unit tests found in $(UNIT_TEST_DIR)/test_*.sv)
+endif
+	@mkdir -p $(BUILD_DIR)/unit
+	@summary=$(BUILD_DIR)/unit/summary.txt; \
+	passed=0; failed=0; \
+	echo "SystemVerilog unit tests" > $$summary; \
+	for module in $(UNIT_MODULES); do \
+		echo "==> Running unit test: $$module"; \
+		if $(MAKE) unit MODULE=$$module; then \
+			echo "PASS  $$module" >> $$summary; \
+			passed=$$((passed + 1)); \
+		else \
+			echo "FAIL  $$module" >> $$summary; \
+			failed=$$((failed + 1)); \
+		fi; \
+	done; \
+	echo "$$passed passed, $$failed failed" >> $$summary; \
+	cat $$summary; \
+	test $$failed -eq 0
 
 test-all: unit-all test
 
@@ -108,5 +123,5 @@ tests:
 
 clean:
 	$(MAKE) -C $(TEST_DIR) clean
-	$(MAKE) -C $(UNIT_TEST_DIR) clean
-	rm -rf $(BUILD_DIR)
+	rm -f $(TEST_DIR)/tb.fst $(BUILD_DIR)/sentry.vvp $(BUILD_DIR)/unit/summary.txt
+	rm -f $(BUILD_DIR)/unit/test_*.vvp $(BUILD_DIR)/unit/test_*.fst

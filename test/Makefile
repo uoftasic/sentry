@@ -6,11 +6,9 @@ TOPLEVEL_LANG ?= verilog
 
 SRC_DIR := $(abspath $(CURDIR)/../src)
 
-# Automatically include all Verilog/SystemVerilog RTL sources.
-PROJECT_SOURCES := $(sort \
-	$(wildcard $(SRC_DIR)/*.v) \
-	$(wildcard $(SRC_DIR)/*.sv) \
-)
+# Discover nested RTL files. Entropy is only used by the Full model.
+RTL_SOURCES := $(sort $(shell find $(SRC_DIR) -type f \( -name '*.v' -o -name '*.sv' \)))
+PROJECT_SOURCES := $(filter-out $(SRC_DIR)/features/entropy_tracking.sv,$(RTL_SOURCES))
 
 ifneq ($(GATES),yes)
 

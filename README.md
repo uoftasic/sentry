@@ -160,8 +160,8 @@ test/unit/
 Each unit-test filename should match the RTL module it tests. For example:
 
 ```text
-src/input_decoder.sv
-test/unit/test_input_decoder.py
+src/input_receiver.sv
+test/unit/test_input_receiver.sv
 ```
 
 A testbench template is available under `test/unit/` and can be copied when creating a new unit test.
@@ -197,6 +197,8 @@ Run all detected unit tests:
 ```bash
 make unit-all
 ```
+
+This reports all results and fails if any test fails or no tests are found.
 
 Run all unit and integration tests:
 
@@ -285,5 +287,5 @@ surfer test/tb.fst
 Unit-test waveforms are generated under:
 
 ```text
-test/unit/sim_build/<module_name>/
+build/unit/test_<module_name>.fst
 ```
