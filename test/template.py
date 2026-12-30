@@ -1,3 +1,5 @@
+# Template for integration tests, which are done using cocotb.
+
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import RisingEdge
