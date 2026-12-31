@@ -97,7 +97,7 @@ compile:
 		$(RTL_SOURCES)
 
 lint:
-	svlint $(RTL_SOURCES)
+	svlint -I$(SRC_DIR) $(RTL_SOURCES)
 
 check: lint compile test-all
 
