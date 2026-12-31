@@ -17,7 +17,7 @@ module pattern_tracker (
   logic [7:0] consecutive_writes;
     
   assign feature_valid = window_end;
-    
+
   always @(posedge clk) begin
     if (~reset_n) begin
       prevOpcode <= opcode_t::OP_OTHER;
