@@ -15,12 +15,13 @@ module pattern_tracker (
 
   logic [3:0] prevOpcode;
   logic [7:0] consecutive_writes;
-
+    
+  assign feature_valid = window_end;
+    
   always @(posedge clk) begin
     if (~reset_n) begin
       prevOpcode <= opcode_t::OP_OTHER;
       consecutive_writes <= 8'b0;
-      feature_valid <= 1'b0;
       read_write_transition_count <= 8'b0;
       max_consecutive_writes <= 8'b0;
     end else if (event_en & ~window_end) begin
@@ -41,7 +42,6 @@ module pattern_tracker (
     end else if (window_reset) begin
       prevOpcode <= opcode_t::OP_OTHER;
       consecutive_writes <= 8'b0;
-      feature_valid <= 1'b0;
       read_write_transition_count <= 8'b0;
       max_consecutive_writes <= 8'b0;
     end
