@@ -1,1 +1,1 @@
-"""Earlier feature experiments retained for baseline exports and demos."""
+"""Earlier trackers, classifiers and demos for the baseline experiments."""

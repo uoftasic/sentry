@@ -9,7 +9,7 @@ import numpy as np
 
 from export_ransmap import trace_csv
 from sentry.detector import load_models
-from sentry.pipeline import transform, windows
+from sentry.pipeline import DURATION, MEAN, SIZE, VAR, transform, windows
 from sentry.ransmap import load_ransmap
 from .evaluate import evaluate, report
 from .recordings import load_one, recordings
@@ -65,15 +65,15 @@ def main():
             skip = len(prefix)
             x = np.vstack((prefix, x))
         elif args.test in ("slow", "fast"):
-            x[:, 4] *= 2 if args.test == "slow" else 0.5
+            x[:, DURATION] *= 2 if args.test == "slow" else 0.5
         elif args.test == "size":
-            x[:, [2, 3, 14, 15]] *= 2
+            x[:, SIZE] *= 2
         elif args.test == "coarse":
-            x[:, 5] = np.rint(x[:, 5] * 32) / 32
-            x[:, 6] = (np.rint(np.sqrt(x[:, 6]) * 32) / 32) ** 2
+            x[:, MEAN] = np.rint(x[:, MEAN] * 32) / 32
+            x[:, VAR] = (np.rint(np.sqrt(x[:, VAR]) * 32) / 32) ** 2
         elif args.test == "bias":
-            x[:, 5] *= 0.95
-            x[:, 6] *= 0.95**2
+            x[:, MEAN] *= 0.95
+            x[:, VAR] *= 0.95**2
         else:
             if not args.dataset:
                 cli.error("Supply --dataset for event-level tests")

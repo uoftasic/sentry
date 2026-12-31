@@ -46,3 +46,38 @@ class RewriteTracker(ReadHistory):
     def reset_window(self):
         super().reset_window()
         self._write_count = 0
+
+
+if __name__ == "__main__":
+    from ..event import Event
+
+    tracker = RewriteTracker(max_lba=100, num_regions=4, rotation_events=3)
+    test_events = (
+        Event(Op.READ, 0, 10, 1),
+        Event(Op.WRITE, 1, 10, 1),  # Current-bitmap hit.
+        Event(Op.OTHER, 2, 90, 1),  # Rotates current into previous.
+        Event(Op.WRITE, 3, 10, 1),  # Previous-bitmap hit.
+        Event(Op.WRITE, 4, 60, 1),  # Different-region miss.
+        Event(Op.OTHER, 5, 0, 1),   # Second rotation expires the read.
+        Event(Op.WRITE, 6, 10, 1),  # Expired-region miss.
+    )
+
+    for event in test_events:
+        tracker.update(event)
+        print(
+            f"op={event.op.name}, lba={event.lba}, "
+            f"current={tracker.current_bitmap:04b}, "
+            f"previous={tracker.previous_bitmap:04b}, "
+            f"features={tracker.features()}"
+        )
+
+    assert tracker.features() == {
+        "read_then_write_count": 2,
+        "read_then_write_fraction": 0.5,
+    }
+    tracker.reset_window()
+    assert tracker.features() == {
+        "read_then_write_count": 0,
+        "read_then_write_fraction": 0.0,
+    }
+    print("RewriteTracker tests passed")

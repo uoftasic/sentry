@@ -162,13 +162,14 @@ with 3/12 benign blocks). `--split mixed` uses concurrent workloads.
 
 ## Archived experiments
 
-[archive/](sentry/archive/) retains extra tracker statistics for the original
-16-feature CSV and compatible NPZ files. `windows()` keeps those columns by
-default. Raw CLI inference passes `legacy=False` to skip the extra work.
-`export_ransmap.py` also supplies the shared cache schema and trace helpers.
+[archive/](sentry/archive/) holds the weighted sum and Tsetlin classifiers
+and the extra trackers used by the original 16-feature CSV exporters.
+Neither supported model loads them. New NPZ files contain the ten raw
+measurements listed in `pipeline.RAW`. The loader selects these columns by
+name from older caches, so existing recordings need no conversion.
 
 See the [baseline guide](training/README.md) for weighted sum, Tsetlin,
 deep ANN, original ANN and tree experiments. Their commands, the
-`*_sentry.py` wrappers and `sentry/demo_tree.py` are outside the RTL path.
+`*_sentry.py` wrappers and `sentry/archive/demo_tree.py` are outside the RTL path.
 The current trainer uses `training/ann/quantized.py` and shares the batch
 scorer in `training/ann/model.py`.

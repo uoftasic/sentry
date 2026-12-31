@@ -37,12 +37,3 @@ class WindowActivity(FeatureTracker):
         self._first_ts_ns = None
         self._last_ts_ns = 0
         self._n_writes = self._bytes_written = 0
-
-
-# Preserve the original tracker import for 16-column CSV users.
-def __getattr__(name):
-    if name == "ActivityTracker":
-        from ..archive.trackers import ActivityTracker
-
-        return ActivityTracker
-    raise AttributeError(name)

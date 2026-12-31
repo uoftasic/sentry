@@ -1,6 +1,5 @@
 """Extract 128-event windows and build causal classifier inputs."""
 
-from export_ransmap import FEATURE_NAMES
 from .event import Op
 from .features.activity import WindowActivity
 from .features.entropy import EntropyTracker
@@ -14,30 +13,28 @@ from .window import WindowController
 
 WINDOW_SIZE = 128
 NUM_LBA_REGIONS = 32
-RAW = FEATURE_NAMES + ("time_concentration",)
+RAW = (
+    "num_writes",
+    "average_write_entropy",
+    "write_entropy_variance",
+    "read_write_transition_count",
+    "max_consecutive_writes",
+    "lba_regions_touched",
+    "read_then_write_count",
+    "window_time_ns",
+    "avg_request_bytes",
+    "time_concentration",
+)
 
 
-def windows(events, max_lba=500_000_000, *, full=True, legacy=True):
-    """Keep the original cache layout. CLI inference disables legacy statistics.
-
-    Unused columns are zero-filled. Elapsed seconds and cumulative MiB
-    are reporting outputs only. Incomplete final windows are discarded.
-    """
-    if legacy:
-        from .archive.trackers import ActivityTracker, LBATracker, RewriteTracker
-
-        trackers = [
-            ActivityTracker(),
-            LBATracker(max_lba, NUM_LBA_REGIONS),
-            RewriteTracker(max_lba, NUM_LBA_REGIONS),
-        ]
-    else:
-        trackers = [
-            WindowActivity(),
-            RegionTracker(max_lba, NUM_LBA_REGIONS),
-            ReadHistory(max_lba, NUM_LBA_REGIONS),
-        ]
-    trackers.append(PatternTracker())
+def windows(events, max_lba=500_000_000, *, full=True):
+    """Emit one row per complete window. Seconds and MiB are for reporting."""
+    trackers = [
+        WindowActivity(),
+        RegionTracker(max_lba, NUM_LBA_REGIONS),
+        ReadHistory(max_lba, NUM_LBA_REGIONS),
+        PatternTracker(),
+    ]
     if full:
         trackers.extend([EntropyTracker(), RequestSizeTracker(), TemporalTracker()])
     controller = WindowController(trackers, window_size=WINDOW_SIZE)
@@ -56,7 +53,8 @@ def windows(events, max_lba=500_000_000, *, full=True, legacy=True):
             continue
         f = result.features
         written += f["bytes_written"]
-        row = [f.get(k, 0) for k in RAW]
+        # Tiny leaves the Full-only columns empty in the shared row layout.
+        row = [f[k] for k in RAW] if full else [f.get(k, 0) for k in RAW]
         yield (event.timestamp_ns - start) / 1e9, written / 2**20, row
 
 

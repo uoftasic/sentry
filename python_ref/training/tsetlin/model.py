@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from sentry.classifiers import TsetlinClassifier
+from sentry.archive.tsetlin import TsetlinClassifier
 
 from ..dataset import FEATURE_NAMES
 

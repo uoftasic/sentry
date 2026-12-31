@@ -26,9 +26,14 @@ def label(key):
 
 def load_one(path):
     with np.load(path, allow_pickle=False) as rows:
-        if tuple(rows["names"]) != RAW:
-            raise ValueError(f"{path} has an incompatible feature order")
-        return rows["x"], rows["seconds"], rows["mib"]
+        names = tuple(rows["names"])
+        x = rows["x"]
+        if names != RAW:
+            # Older caches include extra baseline statistics. Select by name.
+            if any(names.count(name) != 1 for name in RAW):
+                raise ValueError(f"{path} has missing or duplicate measurements")
+            x = x[:, [names.index(name) for name in RAW]]
+        return x, rows["seconds"], rows["mib"]
 
 
 def load(cache, split):

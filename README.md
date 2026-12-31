@@ -149,9 +149,9 @@ If `svlint` is not found after installation, make sure `/usr/local/bin` is inclu
 
 ## Testing
 
-Integration tests are placed directly under `test/` and test the complete TinyTapeout design through `tb.sv`.
+### Unit Tests
 
-Unit tests are placed under:
+Unit tests check one RTL module at a time. They are written in SystemVerilog and placed under:
 
 ```text
 test/unit/
@@ -160,11 +160,19 @@ test/unit/
 Each unit-test filename should match the RTL module it tests. For example:
 
 ```text
-src/input_decoder.sv
-test/unit/test_input_decoder.py
+src/input_receiver.sv
+test/unit/test_input_receiver.sv
 ```
 
 A testbench template is available under `test/unit/` and can be copied when creating a new unit test.
+
+### Core Integration Tests
+
+The goal is to check that `sentry_core` produces the expected predictions and block requests for a sequence of storage events. The SystemVerilog testbench in `test/integration/test_sentry_core.sv` bypasses the input receiver so it can be used for both TinyTapeout and FPGA. It currently only resets the core.
+
+### TinyTapeout Integration Tests
+
+The purpose of these tests is to check that the TinyTapeout build is working. These tests drive the TinyTapeout pins through `test/tb.sv`. The cocotb test in `test/test.py` currently checks that the bidirectional pins are configured as inputs and the outputs are low after reset. The same test runs on the RTL and the gate-level netlist.
 
 ## Development Commands
 
@@ -180,7 +188,7 @@ make doctor
 
 ### Run Tests
 
-Run all integration tests against the top-level module:
+Run the TinyTapeout integration tests:
 
 ```bash
 make test
@@ -196,6 +204,14 @@ Run all detected unit tests:
 
 ```bash
 make unit-all
+```
+
+This reports all results and fails if any test fails or no tests are found.
+
+Run the core integration testbench for both TinyTapeout and FPGA:
+
+```bash
+make test-core
 ```
 
 Run all unit and integration tests:
@@ -285,5 +301,5 @@ surfer test/tb.fst
 Unit-test waveforms are generated under:
 
 ```text
-test/unit/sim_build/<module_name>/
+build/unit/test_<module_name>.fst
 ```

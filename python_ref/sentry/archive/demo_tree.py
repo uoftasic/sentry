@@ -1,11 +1,12 @@
 """Self-contained sanity check for the decision tree classifier.
 
-Run: python sentry/_demo_tree.py
+Run: python -m sentry.archive.demo_tree
 This does not need the rest of the pipeline (parser, trackers, window).
 """
 from __future__ import annotations
 
-from sentry.classifiers import DecisionTreeClassifier, TreeNode, WeightedSumClassifier
+from sentry.archive.weighted_sum import WeightedSumClassifier
+from sentry.classifiers import DecisionTreeClassifier, TreeNode
 
 
 def build_demo_forest() -> list[list[TreeNode]]:

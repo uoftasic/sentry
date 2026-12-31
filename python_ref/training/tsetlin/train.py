@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from sentry.classifiers import TsetlinClassifier
+from sentry.archive.tsetlin import TsetlinClassifier
 
 from ..dataset import FEATURE_NAMES, read_dataset
 from ..evaluation import add_evaluation_argument, evaluate_csv

@@ -25,17 +25,3 @@ class RegionTracker(FeatureTracker):
 
     def reset_window(self):
         self.mask = 0
-
-
-def __getattr__(name):
-    if name == "LBATracker":
-        from ..archive.lba import LBATracker
-
-        return LBATracker
-    raise AttributeError(name)
-
-
-if __name__ == "__main__":
-    from runpy import run_module
-
-    run_module("sentry.archive.lba", run_name="__main__")

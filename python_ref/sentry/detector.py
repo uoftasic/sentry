@@ -27,7 +27,8 @@ def load_models(directory=MODELS, full=False):
     if full:
         import lightgbm as lgb
 
-        tree = lgb.Booster(model_file=str(directory / "full.txt"))
+        # Normalize Windows line endings before LightGBM uses the stored tree sizes.
+        tree = lgb.Booster(model_str=(directory / "full.txt").read_text(encoding="utf-8"))
         if tree.feature_name() != list(FULL_NAMES):
             raise ValueError("Unexpected feature order in full.txt")
     return config, tree

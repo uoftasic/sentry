@@ -5,19 +5,16 @@
 // Template self-checking SystemVerilog testbench
 // ============================================================================
 //
-// Copy this file to test/unit/<module>_tb.sv and edit the sections marked
-// TODO. The example DUT is input_receiver so the template compiles and runs
-// as-is.
+// Copy this file to test/unit/test_<module>.sv and edit the sections marked
+// TODO. In the copy, replace template_tb throughout with test_<module>.
 //
 // Run from the repository root (Icarus Verilog):
 //
-//   iverilog -g2012 -Wall -I src -s template_tb -o build/template_tb.vvp \
-//       src/*.sv test/unit/template_tb.sv
-//   vvp build/template_tb.vvp
+//   make unit MODULE=<module>
 //
 // View waveforms with:
 //
-//   gtkwave template_tb.fst     (or surfer template_tb.fst)
+//   gtkwave build/unit/test_<module>.fst
 //
 // Timing convention used in this file:
 //   - The DUT samples inputs on the RISING edge of clk.
@@ -82,7 +79,7 @@ module template_tb;
   // Waveform dump
   // --------------------------------------------------------------------------
   initial begin
-    $dumpfile("template_tb.fst");
+    $dumpfile("build/unit/template_tb.fst");
     $dumpvars(0, template_tb);
   end
 

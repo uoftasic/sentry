@@ -2,6 +2,7 @@
 
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
@@ -25,13 +26,26 @@ from training.recordings import load_one
 
 
 class StreamingTests(unittest.TestCase):
+    def test_cache_measurements_by_name(self):
+        from export_ransmap import FEATURE_NAMES
+
+        original = FEATURE_NAMES + ("time_concentration",)
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "recording.npz"
+            for names in (original, RAW):
+                values = [[original.index(name) for name in names]]
+                np.savez(path, names=names, x=values, seconds=[1], mib=[2])
+                x, seconds, mib = load_one(path)
+                self.assertEqual(x.tolist(), [[original.index(name) for name in RAW]])
+                self.assertEqual((seconds[0], mib[0]), (1, 2))
+
     def test_capture_ties_and_partial_sectors(self):
         reads = [ransmap_row(1, 7, 0, 511)]
         writes = [ransmap_row(1, 7, i, 513, 0.5) for i in (2, 1)]
         events = interlace_reads_and_writes(writes, reads, 1)
         self.assertEqual([e.lba for e in events], [2, 1, 0])
         self.assertEqual(events[0].timestamp_ns, 1_000_000_007)
-        row = next(windows(events + [events[-1]] * 125, legacy=False))[2]
+        row = next(windows(events + [events[-1]] * 125))[2]
         self.assertEqual(row[RAW.index("avg_request_bytes")], 511)
 
     def test_fixed_point_feedback(self):
@@ -56,7 +70,7 @@ class StreamingTests(unittest.TestCase):
         events += [Event(Op.OTHER, 3000, 32, 1)] * 125
         events += [Event(Op.WRITE, 5000, 32, 8, entropy=0.75)] * 128
         events += [Event(Op.READ, 6000, 0, 1)] * 127
-        rows = list(windows(events, 1024, legacy=False))
+        rows = list(windows(events, 1024))
         self.assertEqual(len(rows), 2)
         self.assertEqual(inputs(rows[0][2]), [2, 64, 128, 1, 2, 8, 2, 8, 8, 128])
         expected = [
@@ -64,8 +78,7 @@ class StreamingTests(unittest.TestCase):
             [128, 96, 0, 0, 128, 4, 0, 0, 0, 2, 126, 4, 65, 126, 1, 4, 8, 2, 8, 2, 0, 2, 0, 2, 0],
         ]
         self.assertEqual(list(transform(r for _, _, r in rows)), expected)
-        self.assertEqual(list(transform(r for _, _, r in windows(events, 1024))), expected)
-        tiny = list(windows(events, 1024, full=False, legacy=False))
+        tiny = list(windows(events, 1024, full=False))
         state = History(deviation_count=3)
         self.assertEqual([tiny_vector(state, r) for _, _, r in tiny], [
             [2, 1, 2, 8, 2, 8, 0, 0, 0], [4, 1, 4, 8, 2, 8, 2, 0, 2],
@@ -81,7 +94,7 @@ class StreamingTests(unittest.TestCase):
         write = Event(Op.WRITE, 0, 0, 1, entropy=0)
         events = [read] * 128 + [write] * 256
         for full in (False, True):
-            rows = [r for _, _, r in windows(events, 1024, full=full, legacy=False)]
+            rows = [r for _, _, r in windows(events, 1024, full=full)]
             for key, expected in (
                 ("read_then_write_count", [0, 32, 0]),
                 ("read_write_transition_count", [0, 0, 0]),

@@ -12,6 +12,11 @@ module test_input_receiver;
 
   always #(CLK_PERIOD_NS / 2) clk = ~clk;
 
+  initial begin
+    $dumpfile("build/unit/test_input_receiver.fst");
+    $dumpvars(0, test_input_receiver);
+  end
+
   logic [15:0] data_in = '0;
 
   logic event_valid;
