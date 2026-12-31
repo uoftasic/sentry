@@ -15,7 +15,7 @@ module pattern_tracker (
 
   logic [3:0] prevOpcode;
   logic [7:0] consecutive_writes;
-    
+
   assign feature_valid = window_end;
 
   always @(posedge clk) begin
