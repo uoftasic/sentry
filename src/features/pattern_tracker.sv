@@ -25,7 +25,7 @@ module pattern_tracker (
       feature_valid <= 1'b0;
       read_write_transition_count <= 8'b0;
       max_consecutive_writes <= 8'b0;
-    end else if (event_en & ~window_end & event_ready) begin
+    end else if (event_en & ~window_end) begin
       if (opcode == opcode_t::OP_READ) begin
         consecutive_writes <= 8'b0;
         if (prevOpcode == opcode_t::OP_WRITE) // if prev is write, add 1 to counter
@@ -40,9 +40,6 @@ module pattern_tracker (
         consecutive_writes <= 8'b0;
       end
       prevOpcode <= opcode;
-    end else if (window_end) begin
-      event_ready   <= 1'b0;
-      feature_valid <= 1'b1;
     end else if (window_reset) begin
       prevOpcode <= opcode_t::OP_OTHER;
       consecutive_writes <= 8'b0;
